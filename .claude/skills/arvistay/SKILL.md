@@ -139,6 +139,7 @@ read/write them guarded, the summary also sits at the top of `message`).
   LANGS in GuestQuestions.py, LANG_NAMES in Items/QuestionRow.
 - **Kristofs content:** `kristofs()` in the OLD folder's tools/make_seed.py writes server_code/showcase_data.py (copy it over);
   live, an admin deletes the showcase and presses "Restore the Hotel Kristofs showcase" (Admin -> Demo data).
+- **Paid feature (plan gate)**: client `if not subscription.gate("Feature"): return`; server `if not Subscriptions.active(user): return C.fail(Subscriptions.LOCKED_MESSAGE)`. Gate new actions only: sites with `published_at` / `live` set stay free (README, "Paid plan").
 
 ## Gotchas
 

@@ -28,4 +28,6 @@ def _test_call(name, args_json):
 
 
 window.nsTestCall = _test_call
+from . import subscription  # payments: free until the App Secret stripe_secret_key is set
+subscription.handle_return()
 router.start()

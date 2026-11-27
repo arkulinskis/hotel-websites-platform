@@ -6,7 +6,7 @@ import anvil.server
 from anvil.js import window
 
 from ._anvil_designer import PublishPanelTemplate
-from ... import ns, router, state
+from ... import ns, router, state, subscription
 
 
 def _loose(x):
@@ -82,9 +82,16 @@ class PublishPanel(PublishPanelTemplate):
         self.slug_hint.role = ["ed-hint", "ed-hint-ok" if r.get("free") else "ed-hint-bad"]
 
     # ---------------------------------------------------------------- publish
+    def _was_live(self):
+        """Sites that were already published before the paid plan existed keep publishing and downloading for free."""
+        site = self.page.site or {}
+        return bool(site.get("published_at")) or site.get("status") == "published"
+
     @handle("publish_button", "click")
     def publish_button_click(self, **event_args):
         p = self.page
+        if not self._was_live() and not subscription.gate("Publishing your site, with direct booking and translations"):
+            return
         self.publish_button.enabled = False
         try:
             p.save()
@@ -131,6 +138,8 @@ class PublishPanel(PublishPanelTemplate):
     # ---------------------------------------------------------------- downloads
     def _export(self, single, button):
         p = self.page
+        if not self._was_live() and not subscription.gate("Hosting the site on your own domain"):
+            return
         button.enabled = False
         try:
             p.save()

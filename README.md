@@ -82,6 +82,18 @@ sign-up, feedback form, Privacy & Terms (`#legal`).
 - **Feedback inbox**, **Users**, **Demo data** (two fictional demo hotels with made-up visit stats; removing the demo keeps
   the showcase; "Restore the Hotel Kristofs showcase").
 
+## Paid plan ($29/month or $290/year per hotel owner)
+
+Off until the App Secret `stripe_secret_key` holds a Stripe key: until then everything stays free and no prices show.
+Setup: `APP_MAKER/money/lifetime/STRIPE_SETUP.md` (webhook optional: `/_/api/subscription/stripe`, secret `stripe_webhook_secret`).
+
+- **Free:** build and preview the whole site; sites that were already live keep publishing and downloading.
+- **Paid (14-day trial):** the first publish of a new site (`Sites.publish_site`, `Components/PublishPanel`), downloading a
+  never-published site to host on your own domain. The direct-booking button and translations reach guests only through a
+  published site, so they are covered by the publish gate.
+- Kit: `server_code/Subscriptions.py` + `subscriptions_config.py`, `client_code/subscription.py`, `Dialogs/PlanOffer`,
+  `Dialogs/PlanAdmin` (Admin, "Paid plans"); "Plan and billing" on Profile once the gate is on.
+
 ## Setting it up in Anvil (once)
 
 1. In the Anvil editor: **Create app → Clone from GitHub**, and paste `https://github.com/arkulinskis/hotel-websites-platform`.

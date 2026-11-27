@@ -18,6 +18,7 @@ import anvil.tables.query as tq
 
 from . import common as C
 from . import DemoData
+from . import Subscriptions
 
 MAX_SITES = 12
 MAX_BYTES = 900000          # the JSON of one site
@@ -230,6 +231,9 @@ def publish_site(site_id, slug=None):
     site, user = get_editable(site_id)
     if site is None:
         return C.fail("That site doesn't exist, or it isn't yours.")
+    # Paid plan: only a FIRST publish needs it; sites that were live before keep publishing (gate off = no change).
+    if site["published_at"] is None and site["live"] is None and not Subscriptions.active(user):
+        return C.fail(Subscriptions.LOCKED_MESSAGE)
     if slug is not None:
         s = norm_slug(slug)
         problem = slug_problem(s, site)

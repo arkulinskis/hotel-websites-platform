@@ -60,6 +60,7 @@ around them with an offset instead of whole files.
   `kind: thanks` in NSApp.qrCard + Dialogs/QrCard KINDS. (3) French = 4th DICT column; `tools/i18n_dict.py` checks every row
   (check.py runs it); Hosting.locale gives fr_CA/en_CA for Canadian hotels. Demo sites get the extras via DemoData.demo_extras /
   upgrade (Kristofs untouched).
+- **Paid plan (2026-11, branch payments)**: kit `Subscriptions.py` / `subscriptions_config.py` / `subscription.py` / `Dialogs/PlanOffer`, `PlanAdmin`. Gates: `Sites.publish_site` (first publish only) and `PublishPanel.publish_button_click` / `_export` (`_was_live()` = grandfathered). Off until `stripe_secret_key`.
 <!-- /NOTES -->
 
 ## Pages (`client_code/router.py`)

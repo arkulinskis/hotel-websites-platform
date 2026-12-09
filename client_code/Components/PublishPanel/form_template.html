@@ -3,7 +3,7 @@
   <p class="muted">Your site gets its own link on ArviStay. You can also download it and host it anywhere.</p>
   <div class="ed-box">
     <label class="ui-field"><span>Your address</span>
-      <span class="ui-row ed-slug"><span class="small muted">…/s/</span><anvil-component type="TextBox" name="slug_box"></anvil-component></span>
+      <span class="ui-row ed-slug"><span class="small muted" anvil:dom-node="slug_prefix">…/</span><anvil-component type="TextBox" name="slug_box"></anvil-component></span>
     </label>
     <anvil-component type="Label" name="slug_hint" prop:text="Letters, digits and dashes." prop:role='["ed-hint"]'></anvil-component>
     <p class="ed-live" anvil:name="live_line"><a anvil:name="live_link" target="_blank" rel="noopener"><i class="ic ic-external"></i><span anvil:dom-node="live_text"></span></a></p>

@@ -4,7 +4,7 @@ file name), and server_code/site_version.py (SITE_V, the cache-busting version t
     python -I tools/build_site.py           write them
     python -I tools/build_site.py --check   exit 1 if they are out of date (tools/check.py runs this)
 
-ns-site.js/.css are what every hosted hotel site (<api>/s/<slug>), the editor's preview and the exports load.
+ns-site.js/.css are what every hosted hotel site (<domain>/<city>/<slug>), the editor's preview and the exports load.
 Edit site/*, never the joined files.
 """
 import hashlib

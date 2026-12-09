@@ -76,11 +76,14 @@
     // 2. publish, then the hosted site in Latvian
     const slug = 'hotel-lacis-' + Date.now().toString(36);
     const pub = JSON.parse(await window.nsTestCall('publish_site', JSON.stringify([id, slug])));
-    check(pub && pub.ok, 'published at /s/' + slug);
+    const path = pub && pub.ok ? new URL(pub.site.url).pathname : '';
+    check(/^\/[a-z0-9-]+\//.test(path) && path.endsWith('/' + slug), 'published at <domain>/<city>/' + slug + ' (' + path + ')');
+    const old = await fetch('_/api/s/' + slug);
+    check(old.ok && new URL(old.url).pathname === path, 'the old /_/api/s/ address forwards to the new one');
     window.FEAT = { id: id, slug: slug };
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;left:0;top:0;width:1200px;height:900px;opacity:0;pointer-events:none';
-    fr.src = '_/api/s/' + slug + '?lang=lv';
+    fr.src = path.slice(1) + '?lang=lv';
     document.body.appendChild(fr);
     const hdoc = () => fr.contentDocument;
     await until(() => hdoc() && hdoc().querySelector('.ns-ask-form'), 'hosted site with the question form', 40000);
@@ -121,8 +124,8 @@
     await until(() => /<svg/.test(qf.srcdoc || '') && /Scan to plan your stay/.test(qf.srcdoc), 'QR card drawn', 20000);
     check(/Skenējiet un plānojiet braucienu/.test(qf.srcdoc), 'the card has the Latvian line too');
     check(/fold here/.test(qf.srcdoc), 'the default layout is the folding table card');
-    const sel = $('.qr-opts select');
-    sel.value = sel.options[2].value; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const sel = Array.from(document.querySelectorAll('.qr-opts select')).find((x) => Array.from(x.options).some((o) => /poster/i.test(o.textContent + o.value)));
+    sel.value = Array.from(sel.options).find((o) => /poster/i.test(o.textContent + o.value)).value; sel.dispatchEvent(new Event('change', { bubbles: true }));
     await until(() => /sheet poster/.test(qf.srcdoc), 'poster layout');
     check(true, 'the layout picker redraws the card');
     window.FEAT.qr = true;

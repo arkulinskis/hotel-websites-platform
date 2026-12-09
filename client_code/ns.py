@@ -114,8 +114,8 @@ def cover_css(ref):
     return 'url("%s")' % media_url(ref).replace('"', "%22") if ref else ""
 
 
-def site_url(slug):
-    return str(window.UI.siteUrl(slug))
+def site_url(slug, city=None):
+    return str(window.UI.siteUrl(slug, city))
 
 
 def short_url(url):

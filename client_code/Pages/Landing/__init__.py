@@ -34,7 +34,7 @@ class Landing(LandingTemplate):
         me = state.me()
         self.guest_cta.visible = self.band_guest.visible = not me
         self.member_cta.visible = self.band_member.visible = bool(me)
-        state.set_attr(self.showcase_link, "href", ns.site_url("hotel-kristofs"))
+        state.set_attr(self.showcase_link, "href", ns.site_url("hotel-kristofs", "riga"))
         self.dom_nodes["yt_cover"].addEventListener("click", self._play)
         self.who_panel.add_event_handler("x-pick", self._pick)
         self._who = []

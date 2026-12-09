@@ -39,6 +39,7 @@ class PublishPanel(PublishPanelTemplate):
         site = p.site
         live = site.get("status") == "published"
         self.slug_box.text = site.get("slug") or ""
+        self.dom_nodes["slug_prefix"].textContent = site.get("address_base") or "…/"
         self.live_line.visible = live
         if live:
             state.set_attr(self.live_link, "href", site.get("url"))
@@ -78,7 +79,7 @@ class PublishPanel(PublishPanelTemplate):
         r = state.call_quiet("check_slug", self.slug_box.text or "", self.page.site_id)
         if not r:
             return
-        self.slug_hint.text = ("Free: …/s/" + r["slug"]) if r.get("free") else (r.get("problem") or "")
+        self.slug_hint.text = ("Free: " + (r.get("address") or r["slug"])) if r.get("free") else (r.get("problem") or "")
         self.slug_hint.role = ["ed-hint", "ed-hint-ok" if r.get("free") else "ed-hint-bad"]
 
     # ---------------------------------------------------------------- publish

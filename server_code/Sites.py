@@ -53,15 +53,7 @@ def clean_data(value, depth=0, texts=False):
 
 
 def norm_slug(s):
-    s = (s or "").lower().strip()
-    s = re.sub(r"[āàáâä]", "a", s)
-    s = re.sub(r"[ēèéêë]", "e", s)
-    s = re.sub(r"[īìíîï]", "i", s)
-    s = re.sub(r"[ōòóôö]", "o", s)
-    s = re.sub(r"[ūùúûü]", "u", s)
-    s = s.replace("č", "c").replace("š", "s").replace("ž", "z").replace("ķ", "k").replace("ļ", "l").replace("ņ", "n").replace("ģ", "g")
-    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
-    return s[:60]
+    return C.slugify(s)
 
 
 def slug_problem(slug, site=None):
@@ -97,7 +89,8 @@ def api_origin():
 
 
 def site_url(site):
-    return "%s/s/%s" % (api_origin(), site["slug"]) if site["slug"] else None
+    """The public address: <domain>/<city>/<hotel> (city from the published texts, else the draft)."""
+    return C.site_url(site["live"] or site["data"], site["slug"], site["city"])
 
 
 def summary(site, user=None):
@@ -106,6 +99,7 @@ def summary(site, user=None):
     live = site["live"]
     return {"id": site.get_id(), "name": site["name"] or hotel.get("name") or "Untitled", "city": site["city"] or hotel.get("city") or "",
             "slug": site["slug"], "status": site["status"] or "draft", "url": site_url(site) if site["status"] == "published" else None,
+            "address_base": "%s/%s/" % (C.public_origin().split("://")[-1], C.city_part(data, site["city"])),
             "cover": site["cover"] or (data.get("hero") or {}).get("image") or "", "palette": (data.get("theme") or {}).get("palette") or "riga",
             "updated": C.iso(site["updated"]), "published_at": C.iso(site["published_at"]), "views": site["views"] or 0,
             "unpublished_changes": bool(live is not None and site["status"] == "published" and live != data),
@@ -222,7 +216,9 @@ def check_slug(slug, site_id=None):
     site = C.row_by_id(app_tables.sites, site_id) if site_id else None
     s = norm_slug(slug)
     problem = slug_problem(s, site)
-    return {"ok": True, "slug": s, "free": problem is None, "problem": problem}
+    data = (site["data"] if site is not None else None) or {}
+    address = "%s/%s/%s" % (C.public_origin().split("://")[-1], C.city_part(data, site["city"] if site is not None else ""), s)
+    return {"ok": True, "slug": s, "free": problem is None, "problem": problem, "address": address}
 
 
 @anvil.server.callable(require_user=True)
@@ -239,6 +235,8 @@ def publish_site(site_id, slug=None):
     data = site["data"] or {}
     if not C.text((data.get("hotel") or {}).get("name"), 90):
         return C.fail("Give the hotel a name before publishing.")
+    if not C.slugify((data.get("hotel") or {}).get("city")) and not site["live"]:
+        return C.fail("Add the hotel's city (Hotel tab) before publishing: it is part of your address, arvistay.com/city/hotel.")
     site.update(live=copy.deepcopy(data), status="published", published_at=C.now())
     return C.ok(site=summary(site, user))
 

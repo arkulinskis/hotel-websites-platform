@@ -31,8 +31,9 @@ class AdminSiteRow(AdminSiteRowTemplate):
         self.dom_nodes["owner"].textContent = owner
         self.slug_box.visible = bool(s.get("slug"))
         if s.get("slug"):
-            state.set_attr(self.slug_link, "href", ns.site_url(s["slug"]))
-            anvil.js.get_dom_node(self.slug_link).textContent = "/s/" + s["slug"]
+            url = s.get("url") or ns.site_url(s["slug"])
+            state.set_attr(self.slug_link, "href", url)
+            anvil.js.get_dom_node(self.slug_link).textContent = ns.short_url(url) if s.get("url") else "/s/" + s["slug"]
         state.set_attr(self.edit_link, "href", router.href("edit", s["id"]))
         self.status_button.text = "Unpublish" if live else "Publish"
 

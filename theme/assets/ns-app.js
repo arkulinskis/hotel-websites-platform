@@ -22,7 +22,8 @@
     return ref;
   };
   UI.themeBase = function () { return new URL('_/theme/', location.href.split('#')[0]).href; };
-  UI.siteUrl = function (slug) { return (window.APP_API || '') + '/s/' + slug; };
+  // hosted sites live at <domain>/<city>/<slug>; without a city, the old <api>/s/<slug> (it forwards to the new address)
+  UI.siteUrl = function (slug, city) { return city ? location.origin + '/' + city + '/' + slug : (window.APP_API || '') + '/s/' + slug; };
 
   function host() {
     if (!window.NS_HOST) throw new Error('The app is still starting.');

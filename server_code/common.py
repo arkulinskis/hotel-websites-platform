@@ -110,3 +110,41 @@ def set_setting(key, value):
         app_tables.app_settings.add_row(key=key, value=value)
     else:
         row["value"] = value
+
+
+# ----------------------------------------------------------------------------------------------- site addresses
+def slugify(s):
+    """Text -> a web-address part: lower case, Latvian/accented letters plain, dashes between words."""
+    s = (s or "").lower().strip()
+    s = re.sub(r"[āàáâä]", "a", s)
+    s = re.sub(r"[ēèéêë]", "e", s)
+    s = re.sub(r"[īìíîï]", "i", s)
+    s = re.sub(r"[ōòóôö]", "o", s)
+    s = re.sub(r"[ūùúûü]", "u", s)
+    s = s.replace("č", "c").replace("š", "s").replace("ž", "z").replace("ķ", "k").replace("ļ", "l").replace("ņ", "n").replace("ģ", "g")
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return s[:60]
+
+
+def city_part(data, fallback=""):
+    """The city part of a hosted site's address (arvistay.com/<city>/<hotel>), from the hotel's city."""
+    return slugify(((data or {}).get("hotel") or {}).get("city") or fallback) or "hotel"
+
+
+def public_origin():
+    """The app's published address (the custom domain, arvistay.com), else wherever this runs."""
+    try:
+        return anvil.server.get_app_origin("published").rstrip("/")
+    except Exception:
+        try:
+            return anvil.server.get_app_origin().rstrip("/")
+        except Exception:
+            return ""
+
+
+def site_path(data, slug, fallback=""):
+    return "/%s/%s" % (city_part(data, fallback), slug)
+
+
+def site_url(data, slug, fallback=""):
+    return public_origin() + site_path(data, slug, fallback) if slug else None

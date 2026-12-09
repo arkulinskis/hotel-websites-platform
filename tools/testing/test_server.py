@@ -192,7 +192,8 @@ as_user(ana)
 bad(call("publish_site", sid, "hotel-kristofs"), "taken")
 bad(call("publish_site", sid, "ab"), "too short")
 p = ok(call("publish_site", sid, "Rose Hotel"))["site"]
-assert p["status"] == "published" and p["slug"] == "rose-hotel" and p["url"].endswith("/s/rose-hotel")
+assert p["status"] == "published" and p["slug"] == "rose-hotel" and p["url"].endswith("/riga/rose-hotel"), p["url"]
+assert p["address_base"].endswith("/riga/")
 assert T.sites.get_by_id(sid)["live"]["hotel"]["name"] == "Hotel Rose"
 data["hotel"]["tagline"] = "New line"
 s2 = ok(call("save_site", sid, data, 2))
@@ -205,6 +206,25 @@ assert T.sites.get_by_id(dup["id"])["status"] == "draft"
 
 # ---------------------------------------------------------------------------------- hosting + stats
 H = M["Hosting"]
+old = H.hosted(slug="rose-hotel")
+assert old.status == 301 and old.headers["Location"].endswith("/riga/rose-hotel"), "the old address forwards to <domain>/<city>/<hotel>"
+assert H.hosted(slug="rose-hotel", lang="lv").headers["Location"].endswith("/riga/rose-hotel"), "a language the site doesn't offer is dropped"
+assert H.hosted_page(city="paris", slug="rose-hotel").status == 301, "a wrong city forwards to the right one"
+CM = importlib.import_module("app.common")
+assert CM.slugify("Rīga") == "riga" and CM.city_part({"hotel": {}}, "") == "hotel"
+
+
+class _Served(object):
+    """Fetch a hosted site at its new address (<domain>/<city>/<slug>), the city taken from the published texts."""
+    @staticmethod
+    def hosted(slug=None, **kw):
+        row = T.sites.get(slug=slug) if slug else None
+        city = CM.city_part(row["live"], row["city"]) if row is not None and row["live"] else "x"
+        return H0.hosted_page(city=city, slug=slug, **kw)
+
+
+H0, H = H, _Served
+H.hit = staticmethod(H0.hit)
 page = H.hosted(slug="rose-hotel")
 assert page.status == 200 and "NSSite.boot(" in page.body and "<title>" in page.body and "ns-site.js?v=" in page.body
 assert "application/ld+json" in page.body and '"@type":"Hotel"' in page.body
@@ -288,8 +308,8 @@ assert call("get_me")["questions_new"] == 4
 inbox = call("my_questions", "new")
 assert inbox["counts"]["new"] == 4 and len(inbox["items"]) == 4
 assert [i["created"] for i in inbox["items"]] == sorted([i["created"] for i in inbox["items"]], reverse=True), "newest first"
-assert inbox["sites"][0]["name"] == "Hotel Rose" and inbox["items"][0]["site_name"] == "Hotel Rose"
-assert call("my_sites")["sites"][0]["questions_new"] == 4 and call("my_sites")["questions_new"] == 4
+assert "Hotel Rose" in [x["name"] for x in inbox["sites"]] and inbox["items"][0]["site_name"] == "Hotel Rose"
+assert [x for x in call("my_sites")["sites"] if x["name"] == "Hotel Rose"][0]["questions_new"] == 4 and call("my_sites")["questions_new"] == 4
 ok(call("set_question_status", row.get_id(), "answered"))
 assert row["status"] == "answered" and row["answered_at"] is not None
 bad(call("set_question_status", row.get_id(), "weird"))

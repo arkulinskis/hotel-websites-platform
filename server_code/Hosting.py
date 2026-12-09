@@ -1,7 +1,10 @@
 """The hosted hotel sites and their anonymous stats.
 
-  <app>/_/api/s/<slug>   the published site: a small HTML page (title, link previews, Google's Hotel structured data)
-                         that loads the shared renderer (theme asset ns-site.js + ns-site.css) and draws `live`.
+  <domain>/<city>/<slug> the published site, e.g. arvistay.com/riga/hotel-kristofs (@anvil.server.route, so it sits at the
+                         root of the domain): a small HTML page (title, link previews, Google's Hotel structured data) that
+                         loads the shared renderer (theme asset ns-site.js + ns-site.css) and draws `live`. A wrong or old
+                         city (the owner moved the hotel's city) gets a 301 to the right one.
+  <app>/_/api/s/<slug>   the old address: a 301 to the new one, so printed QR cards and old links keep working.
   <app>/_/api/hit        a 1x1 picture the page asks for: counts a view (e=view) or a guest-profile pick (e=p&p=<id>).
                          No cookies, no IP addresses, no personal data: just a number per site per day.
 """
@@ -95,7 +98,7 @@ def site_langs(data):
     return [c for c in LANGS if c == "en" or c in on]
 
 
-def page_html(data, slug, app, api, lang="en"):
+def page_html(data, slug, app, api, lang="en", city=""):
     h = data.get("hotel") or {}
     hero = data.get("hero") or {}
     seo = data.get("seo") or {}
@@ -111,7 +114,7 @@ def page_html(data, slug, app, api, lang="en"):
     title = tr(seo.get("title")) or ("%s · %s" % (name, h.get("city") or h.get("area") or "Hotel"))
     desc = tr(seo.get("description") or hero.get("headline") or h.get("tagline")) or ("Stay at %s." % name)
     image = abs_media(hero.get("image") or ((data.get("gallery") or {}).get("items") or [{}])[0].get("src"), app, api)
-    base = "%s/s/%s" % (api, slug)
+    base = C.site_url(data, slug, city)
     url = base if lang == "en" else base + "?lang=" + lang
     alternates = ""
     if len(langs) > 1:
@@ -152,15 +155,58 @@ def not_found(app):
         headers={"Content-Type": "text/html; charset=utf-8"})
 
 
-@anvil.server.http_endpoint("/s/:slug")
-def hosted(slug, **kw):
-    app, api = _origins()
+ROUTE = getattr(anvil.server, "route", None)
+
+
+def _live_site(slug):
     site = app_tables.sites.get(slug=str(slug or "").lower()[:60]) if slug else None
     if site is None or site["status"] != "published" or not site["live"]:
+        return None
+    return site
+
+
+def _lang(kw):
+    lang = kw.get("lang")
+    if not lang:
+        try:
+            lang = (anvil.server.request.query_params or {}).get("lang")
+        except Exception:
+            lang = None
+    return str(lang or "en").lower()[:2]
+
+
+def _moved(site, lang):
+    url = C.site_url(site["live"], site["slug"], site["city"])
+    if lang and lang != "en" and lang in site_langs(site["live"]):
+        url += "?lang=" + lang
+    return anvil.server.HttpResponse(301, "", headers={"Location": url, "Cache-Control": "public, max-age=300"})
+
+
+def hosted_page(city, slug, **kw):
+    """arvistay.com/<city>/<slug>: the published hotel site."""
+    app, api = _origins()
+    site = _live_site(slug)
+    if site is None:
         return not_found(app)
-    lang = str(kw.get("lang") or "en").lower()[:2]
-    return anvil.server.HttpResponse(200, page_html(site["live"], site["slug"], app, api, lang),
+    lang = _lang(kw)
+    if str(city or "").lower() != C.city_part(site["live"], site["city"]):
+        return _moved(site, lang)
+    return anvil.server.HttpResponse(200, page_html(site["live"], site["slug"], app, api, lang, site["city"]),
                                      headers={"Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60"})
+
+
+if ROUTE is not None:
+    ROUTE("/:city/:slug")(hosted_page)
+
+
+@anvil.server.http_endpoint("/s/:slug")
+def hosted(slug, **kw):
+    """The old address (<app>/_/api/s/<slug>): sends visitors and search engines on to <domain>/<city>/<slug>."""
+    app, api = _origins()
+    site = _live_site(slug)
+    if site is None:
+        return not_found(app)
+    return _moved(site, _lang(kw))
 
 
 def count(site, event, persona=None):

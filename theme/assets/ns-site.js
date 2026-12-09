@@ -1,5 +1,5 @@
 /* ns-site.js: the ArviStay hotel-website renderer. Built from web/site/*.js (joined by name).
-   The same file draws the owner's live preview (in the app), the hosted page (<app>/_/api/s/<slug>) and the
+   The same file draws the owner's live preview (in the app), the hosted page (<domain>/<city>/<slug>) and the
    exported site (inlined into index.html). It must not depend on the app: no window.UI, no server calls.
 
    Part 1 (this file): the catalog. Icons, place categories, palettes, typography, hotel amenities, room tags,

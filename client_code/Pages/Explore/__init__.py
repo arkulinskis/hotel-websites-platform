@@ -5,7 +5,7 @@ from ... import state
 
 
 class Explore(ExploreTemplate):
-    """#explore (anyone): every published hotel site; a card opens the hosted site (<api>/s/<slug>) in a new tab."""
+    """#explore (anyone): every published hotel site; a card opens the hosted site (<domain>/<city>/<slug>) in a new tab."""
 
     def __init__(self, args=(), **properties):
         super().__init__(**properties)

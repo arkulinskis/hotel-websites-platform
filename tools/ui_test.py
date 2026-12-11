@@ -6,6 +6,10 @@
     python -I tools/ui_test.py --stop          stop the local server afterwards
     python -I tools/ui_test.py --only smoke.js one script (smoke.js, flow.js, phone.js, admin.js, a11y.js or design.js)
                                                smoke.js = every page address, signed out / member / admin, no errors
+                                               guest.js = the published Hotel Kristofs page as a visitor, desktop + phone
+                                               (profile pick, photo viewer keyboard, lazy map, safe links, crawler text)
+                                               editor.js = the editor keeps the owner's work: drafts ask first, translations follow
+                                               edited English, rooms stay open, safe "Scan again", save conflicts
                                                features.js = languages tab + preview, the guest question form on the
                                                hosted site -> #questions inbox, the reception QR card
                                                design.js = the rendered design check (APP_MAKER/design), desktop + phone:
@@ -85,9 +89,13 @@ def start(restart=False):
     sys.exit("The App Server didn't start. `docker logs %s` says why." % NAME)
 
 
+GUEST = "/riga/hotel-kristofs"  # guest.js runs on the published showcase site, not in the app
+
+
 def drive(script, window, out, shots=(), seed=False):
     """Run a page script and/or take screenshots. shots = [(name, hash or JS expression, js to run first)]."""
-    steps = [{"waitFor": "window.UI_READY === true", "timeout": 90000}]
+    guest = script == "guest.js"
+    steps = [{"waitFor": "window.NSSite && NSSite.site && document.querySelector('.ns-sec')" if guest else "window.UI_READY === true", "timeout": 90000}]
     if script:
         code = (ROOT / "tools" / "ui" / script).read_text(encoding="utf-8")
         if "/*AXE*/" in code:
@@ -107,7 +115,7 @@ def drive(script, window, out, shots=(), seed=False):
     env = dict(__import__("os").environ, WINDOW="1280,1000")
     if window != "1280,1000":
         env["MOBILE"] = window
-    r = subprocess.run(["node", str(ROOT / "tools" / "live" / "drive.mjs"), URL + "/#landing", str(f), str(out)],
+    r = subprocess.run(["node", str(ROOT / "tools" / "live" / "drive.mjs"), URL + (GUEST if guest else "/#landing"), str(f), str(out)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=900)
     return r.stdout + r.stderr
 
@@ -128,8 +136,8 @@ def main():
     start(restart="--restart" in args)
     out = pathlib.Path(tempfile.mkdtemp(prefix=KEY + "-ui-"))
     failed = False
-    only = args[args.index("--only") + 1] if "--only" in args else None  # e.g. --only a11y.js
-    for script, window in (("smoke.js", "1280,1000"), ("features.js", "1280,1000"), ("flow.js", "1280,1000"), ("phone.js", "390,844"), ("admin.js", "1280,1000"), ("a11y.js", "1280,1000"),
+    only = args[args.index("--only") + 1] if "--only" in args else None  # e.g. --only a11y.js; --only none = just the screenshots
+    for script, window in (("smoke.js", "1280,1000"), ("guest.js", "1280,1000"), ("guest.js", "390,844"), ("features.js", "1280,1000"), ("editor.js", "1280,1000"), ("flow.js", "1280,1000"), ("phone.js", "390,844"), ("admin.js", "1280,1000"), ("a11y.js", "1280,1000"),
                            ("design.js", "1280,1000"), ("design.js", "390,844")):
         if only and script != only:
             continue
@@ -147,10 +155,13 @@ def main():
             failed = True
     if "--shots" in args:
         dest = pathlib.Path(args[args.index("--shots") + 1])
-        guest = [("landing", "#landing"), ("auth", "#auth/signup")]
-        member = [("sites", "#sites"), ("profile", "#profile")]
+        guest = [("landing", "#landing"), ("auth", "#auth/signup"), ("explore", "#explore")]
+        member = [("sites", "#sites"), ("new", "#new"), ("questions", "#questions/all"), ("profile", "#profile")]
+        member += [("edit_" + t, "window.SEED.edit + '/%s'" % t) for t in ("start", "basics", "look", "texts", "rooms", "media",
+                                                                            "area", "guests", "booking", "langs", "publish")]
+        themes = [args[args.index("--theme") + 1]] if "--theme" in args else ["light", "dark"]
         for window, tag in (("1280,1000", ""), ("390,844", "_phone")):
-            for theme in ("light", "dark"):
+            for theme in themes:
                 js = "UI.setTheme(%s)" % json.dumps(theme)
                 drive(None, window, dest / (theme + tag), [(n + tag + "_" + theme, h, js) for n, h in guest])
                 log = drive(None, window, dest / (theme + tag + "_in"), [(n + tag + "_" + theme, h, js) for n, h in member], seed=True)

@@ -64,8 +64,15 @@ def _form(name):
 
 def parse(hash_text):
     h = (hash_text or "").lstrip("#").lstrip("!").lstrip("/").split("?")[0]
-    parts = [window.decodeURIComponent(p) for p in h.split("/") if p]
+    parts = [_decode(p) for p in h.split("/") if p]
     return (parts[0] if parts else ""), parts[1:]
+
+
+def _decode(part):
+    try:
+        return window.decodeURIComponent(part)
+    except Exception:  # a stray % in a hand-typed or cut-off link: use it as typed, the page then says "not found"
+        return part
 
 
 def href(name, *args):
@@ -124,7 +131,9 @@ def after_sign_in():
     """Where to go once someone signs in: the page they were heading for, or their sites."""
     target = _r["after"]
     _r["after"] = ""
-    if target and target != window.location.hash:
+    if target and target == window.location.hash:
+        show()  # the address never changed while the sign-in page was up (a shared #edit/... link): open it now
+    elif target:
         window.location.hash = target
     else:
         go(HOME)

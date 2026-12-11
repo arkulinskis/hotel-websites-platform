@@ -117,10 +117,15 @@
     });
   };
 
+  A.VIDEO_MB = 60;
   /* Upload one file: photos and panoramas are shrunk first; videos go as they are. */
   A.upload = function (siteId, file, kind) {
     kind = kind || (/^video\//.test(file.type) ? 'video' : 'image');
-    var prep = kind === 'video' ? Promise.resolve({ blob: file }) : A.shrink(file, kind === 'pano' ? 4096 : 2000, kind === 'pano' ? 0.82 : 0.84);
+    // Videos go up as they are; the server stops at 60 MB (Media.LIMITS). Say so before a long upload, not after it.
+    if (kind === 'video' && file.size > A.VIDEO_MB * 1048576) {
+      return Promise.reject(new Error('this video is ' + Math.round(file.size / 1048576) + ' MB and the limit is ' + A.VIDEO_MB + ' MB. Trim it, export it at 1080p or lower, or paste a YouTube or Vimeo link instead.'));
+    }
+    var prep =kind === 'video' ? Promise.resolve({ blob: file }) : A.shrink(file, kind === 'pano' ? 4096 : 2000, kind === 'pano' ? 0.82 : 0.84);
     return prep.then(function (r) {
       var name = (file.name || 'photo').replace(/\.[^.]+$/, '') + (kind === 'video' ? (file.name.match(/\.[^.]+$/) || ['.mp4'])[0] : '.jpg');
       var f = r.blob instanceof File ? r.blob : new File([r.blob], name, { type: r.blob.type || 'image/jpeg' });
@@ -234,6 +239,8 @@
         }
         return names[ref];
       });
+      ['todo', 'todo_done', 'scan', 'sources'].forEach(function (k) { delete out[k]; });   // the owner's own notes stay out of the download (as on the hosted page, Hosting.PRIVATE_KEYS)
+      if (out.i18n) delete out.i18n.check;
       var h = out.hotel || {};
       var opts = { mode: 'export', slug: slug, media: {}, platform: { name: UI.config.name, url: location.href.split('#')[0] }, ask: (window.APP_API || '') + '/ask' };
       var html = '<!doctype html>\n<html lang="' + UI.esc(out.lang || 'en') + '">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n' +

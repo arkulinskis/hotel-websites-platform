@@ -66,9 +66,9 @@
     return '<label class="ed-chip"><input type="checkbox" data-arr="' + esc(path) + '" value="' + esc(value) + '"' + (arr.indexOf(value) >= 0 ? ' checked' : '') + '>' + esc(label) + '</label>';
   }
   function tools(path, i, n) {
-    return '<span class="ed-box-tools">' + (i > 0 ? '<button class="ed-icb" data-mv="' + path + '.' + i + '" data-dir="-1" title="Move up">' + UI.icon('chevron', 'up') + '</button>' : '') +
-      (i < n - 1 ? '<button class="ed-icb" data-mv="' + path + '.' + i + '" data-dir="1" title="Move down">' + UI.icon('chevron') + '</button>' : '') +
-      '<button class="ed-icb" data-del="' + path + '.' + i + '" title="Remove">' + UI.icon('trash') + '</button></span>';
+    return '<span class="ed-box-tools">' + (i > 0 ? '<button class="ed-icb" data-mv="' + path + '.' + i + '" data-dir="-1" title="Move up" aria-label="Move up">' + UI.icon('chevron', 'up') + '</button>' : '') +
+      (i < n - 1 ? '<button class="ed-icb" data-mv="' + path + '.' + i + '" data-dir="1" title="Move down" aria-label="Move down">' + UI.icon('chevron') + '</button>' : '') +
+      '<button class="ed-icb" data-del="' + path + '.' + i + '" title="Remove" aria-label="Remove">' + UI.icon('trash') + '</button></span>';
   }
   function pics(path, o) {
     o = o || {};
@@ -81,7 +81,7 @@
     var arr = Array.isArray(v) ? v : [];
     return '<div class="ui-field"><span>' + esc(o.label || 'Photos') + '</span><div class="ed-pics">' + arr.map(function (ref, i) {
       return '<div class="ed-pic" style="' + NSApp.coverStyle(ref) + '"><button data-unpick="' + esc(path) + '" data-i="' + i + '" aria-label="Remove">' + UI.icon('x') + '</button></div>';
-    }).join('') + '<button class="ed-addpic" data-pick="' + esc(path) + '" title="Choose from your photos">' + UI.icon('plus') + '</button></div>' +
+    }).join('') + '<button class="ed-addpic" data-pick="' + esc(path) + '" title="Choose from your photos" aria-label="Choose from your photos">' + UI.icon('plus') + '</button></div>' +
       '<button class="ui-btn sm ghost" data-upload="' + esc(path) + '">' + UI.icon('camera') + 'Upload photos</button></div>';
   }
 
@@ -139,7 +139,7 @@
 
   function create(el, dataJson, siteJson, hooks) {
     var st = S = { data: JSON.parse(dataJson), site: JSON.parse(siteJson), tab: 'start', media: null, persona: null, pn: null,
-      pq: '', pcat: '', plimit: 80, preview: null, trlang: null, tronly: false, plang: 'en' };
+      pq: '', pcat: '', plimit: 80, preview: null, trlang: null, tronly: false, plang: 'en', opened: {}, trgap: {} };
     if (!st.data.sections || !st.data.sections.length) st.data.sections = NS.SECTIONS.map(function (s) { return { id: s.id, on: true }; });
     NS.SECTIONS.forEach(function (s) { if (!st.data.sections.some(function (x) { return x.id === s.id; })) st.data.sections.push({ id: s.id, on: false }); });
     var view = el;
@@ -151,12 +151,25 @@
       if (o.panel) drawPanel();
     }
     function post(msg) { if (st.preview) st.preview.post(msg); }
+    /* What names a control across a redraw (the panel is drawn again after a tick, a move, an added row…). */
+    function focusKey(n) {
+      if (!n || n === el || !el.contains(n) || !n.attributes) return '';
+      var sel = n.tagName.toLowerCase();
+      for (var i = 0; i < n.attributes.length; i++) {
+        var a = n.attributes[i];
+        if (/^data-/.test(a.name) || (a.name === 'value' && /^(radio|checkbox)$/.test(n.type || ''))) sel += '[' + a.name + '="' + String(a.value).replace(/["\\]/g, '\\$&') + '"]';
+      }
+      return sel === n.tagName.toLowerCase() ? '' : sel;
+    }
     function drawPanel() {
       if (!PANELS[st.tab]) return;
       var scroller = el.closest('.ed-panel') || el, y = scroller.scrollTop, same = el.getAttribute('data-for') === st.tab;
+      var key = same ? focusKey(document.activeElement) : '';
+      Array.prototype.forEach.call(el.querySelectorAll('details[data-open]'), function (d) { st.opened[d.getAttribute('data-open')] = d.open; });
       el.innerHTML = PANELS[st.tab]();
       el.setAttribute('data-for', st.tab);
       scroller.scrollTop = same ? y : 0;
+      if (key) { try { var again = el.querySelector(key); if (again) again.focus({ preventScroll: true }); } catch (e) { /* an odd attribute value: focus is simply not restored */ } }
       if (st.tab === 'media' && !st.media) loadMedia();
     }
     function loadMedia() {
@@ -183,7 +196,7 @@
           (todo.length ? '<div class="ed-todo"><b>' + UI.icon('bulb') + ' To check</b>' + todo.map(function (t) {
             return '<label><input type="checkbox" data-todo="' + esc(t) + '"' + (tdone.indexOf(t) >= 0 ? ' checked' : '') + '><span>' + esc(t) + '</span></label>'; }).join('') +
             (d.sources ? '<p class="small muted" style="margin:6px 0 0">' + esc(d.sources) + '</p>' : '') + '</div>' : '') +
-          '<h3>' + UI.icon('sparkle') + 'Tips</h3><p class="small muted">Hover a section of the preview and press <b>Edit</b> to jump to its settings. Use <b>Preview as</b> (top) to see the site through a guest\'s eyes.</p>';
+          '<h3>' + UI.icon('sparkle') + 'Tips</h3><p class="small muted">Point at a section of the preview (on a phone: open <b>Preview</b> and tap it) and press <b>Edit</b> to jump to its settings. Use <b>Preview as</b> (top) to see the site through a guest\'s eyes.</p>';
       },
 
       basics: function () {
@@ -233,8 +246,8 @@
             var meta = NS.SECTIONS.filter(function (x) { return x.id === s.id; })[0] || { label: s.id, icon: 'grid' };
             return '<div class="ed-sec' + (s.on === false ? ' off' : '') + '"><input type="checkbox" data-k="sections.' + i + '.on" data-bool' + (s.on !== false ? ' checked' : '') + ' aria-label="Show ' + esc(meta.label) + '">' +
               UI.icon(meta.icon === 'map' ? 'map' : meta.icon) + '<b>' + esc(meta.label) + '</b>' +
-              (i > 0 ? '<button class="ed-icb" data-mv="sections.' + i + '" data-dir="-1" title="Move up">' + UI.icon('chevron', 'up') + '</button>' : '') +
-              (i < a.length - 1 ? '<button class="ed-icb" data-mv="sections.' + i + '" data-dir="1" title="Move down">' + UI.icon('chevron') + '</button>' : '') + '</div>';
+              (i > 0 ? '<button class="ed-icb" data-mv="sections.' + i + '" data-dir="-1" title="Move up" aria-label="Move ' + esc(meta.label) + ' up">' + UI.icon('chevron', 'up') + '</button>' : '') +
+              (i < a.length - 1 ? '<button class="ed-icb" data-mv="sections.' + i + '" data-dir="1" title="Move down" aria-label="Move ' + esc(meta.label) + ' down">' + UI.icon('chevron') + '</button>' : '') + '</div>';
           }).join('');
       },
 
@@ -258,7 +271,8 @@
           rooms.map(function (r, i) {
             var p = 'rooms.' + i;
             if (!r.id) r.id = 'r' + Date.now().toString(36) + i;
-            return '<details class="ed-box"' + (i === 0 && rooms.length < 3 ? ' open' : '') + '><summary>' + UI.icon('bed') + esc(r.name || 'New room') + tools('rooms', i, rooms.length) + '</summary>' +
+            var open = st.opened[r.id] != null ? st.opened[r.id] : (i === 0 && rooms.length < 3);   // stays as the owner left it
+            return '<details class="ed-box" data-open="' + esc(r.id) + '"' + (open ? ' open' : '') + '><summary>' + UI.icon('bed') + esc(r.name || 'New room') + tools('rooms', i, rooms.length) + '</summary>' +
               fld('Name', p + '.name') + '<div class="ed-g3">' + fld('Size (m²)', p + '.size') + fld('Beds', p + '.beds') + fld('Guests', p + '.guests') + '</div>' +
               fld('Price from (per night)', p + '.price', { opt: true, ph: '€89' }) + fld('Description', p + '.text', { area: true, rows: 3 }) +
               fld('Features (comma-separated)', p + '.features', { csv: true, ph: 'Rain shower, Desk, Balcony' }) +
@@ -276,13 +290,13 @@
         return '<h2>Photos, videos and tours</h2><p class="muted">Upload once, use anywhere. Photos are resized in your browser before upload.</p>' +
           '<h3>' + UI.icon('image') + 'Your library</h3>' +
           (items == null ? '<div class="ui-skel" style="min-height:80px"></div>' : items.length ? '<div class="ed-lib" style="max-height:220px">' + items.map(function (m) {
-            return '<button class="' + (m.kind === 'video' ? 'vid' : '') + '" style="' + (m.kind === 'video' ? '' : NSApp.coverStyle(m.ref)) + '" data-libdel="' + esc(m.key) + '" title="' + esc(m.name) + ' (click to delete)"></button>'; }).join('') + '</div>'
+            return '<button class="' + (m.kind === 'video' ? 'vid' : '') + '" style="' + (m.kind === 'video' ? '' : NSApp.coverStyle(m.ref)) + '" data-libdel="' + esc(m.key) + '" title="' + esc(m.name) + ' (click to delete)" aria-label="Delete ' + esc(m.name || 'this file') + '"></button>'; }).join('') + '</div>'
             : '<p class="small muted">Nothing uploaded yet.</p>') +
           '<div class="ui-row"><button class="ui-btn sm primary" data-libup="image">' + UI.icon('camera') + 'Upload photos</button><button class="ui-btn sm" data-libup="video">' + UI.icon('plus') + 'Upload a video</button></div>' +
           '<h3>' + UI.icon('grid') + 'Gallery</h3>' + sel('Layout', 'gallery.layout', [['bento', 'Bento (mixed sizes)'], ['masonry', 'Masonry'], ['filmstrip', 'Film strip'], ['arcade', 'Arcade (arched frames)']]) +
           fld('Title', 'gallery.title', { opt: true }) +
           gal.map(function (g, i) {
-            return '<div class="ed-sec"><span class="ed-pic" style="width:56px;height:42px;' + NSApp.coverStyle(g.src) + '"></span><input type="text" data-k="gallery.items.' + i + '.caption" value="' + esc(g.caption || '') + '" placeholder="Caption" style="flex:1">' +
+            return '<div class="ed-sec"><span class="ed-pic" style="width:56px;height:42px;' + NSApp.coverStyle(g.src) + '"></span><input type="text" data-k="gallery.items.' + i + '.caption" value="' + esc(g.caption || '') + '" placeholder="Caption" aria-label="Caption" style="flex:1">' +
               tools('gallery.items', i, gal.length).replace('ed-box-tools', 'ed-box-tools" style="margin:0') + '</div>';
           }).join('') + '<div class="ui-row" style="margin-top:8px"><button class="ui-btn sm" data-pick="gallery.items" data-obj>' + UI.icon('plus') + 'Add from library</button><button class="ui-btn sm ghost" data-upload="gallery.items" data-obj>' + UI.icon('camera') + 'Upload</button></div>' +
           '<h3>' + UI.icon('play') + 'Videos</h3>' + listEditor('videos', function (x, i, p) {
@@ -311,20 +325,20 @@
         return '<h2>Neighbourhood</h2><p class="muted">Everything near you, found automatically. Hide what you don\'t recommend, star your favourites and add a tip: tips and stars show up in every guest\'s stay story.</p>' +
           '<div class="ed-box"><b>' + raw.length + ' places</b> · ' + all.filter(function (p) { return p.walk <= 15; }).length + ' within 15 minutes' +
           (scan.at ? '<p class="small muted" style="margin:4px 0 0">Scanned ' + esc(UI.fmtDate(scan.at)) + (scan.sources && scan.sources.length ? ' from ' + esc(scan.sources.join(', ')) : '') + '</p>' : '') +
-          '<div class="ui-row" style="margin-top:10px"><select data-radius style="width:auto">' + [[800, 'Close (800 m)'], [1300, 'Normal (1.3 km)'], [2000, 'Wide (2 km)']].map(function (r) {
+          '<div class="ui-row" style="margin-top:10px"><select data-radius style="width:auto" aria-label="How far to scan">' + [[800, 'Close (800 m)'], [1300, 'Normal (1.3 km)'], [2000, 'Wide (2 km)']].map(function (r) {
             return '<option value="' + r[0] + '"' + ((scan.radius || 1300) === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select>' +
           '<button class="ui-btn sm" data-rescan>' + UI.icon('refresh') + 'Scan again</button></div><p class="ui-hint">A new scan keeps your stars, tips and hidden places.</p></div>' +
-          '<h3>' + UI.icon('plus') + 'Add a place</h3><form data-addplace class="ed-g2"><input type="text" name="name" placeholder="Name, e.g. Café Rigensis" required>' +
-          '<select name="cat">' + NS.CAT_ORDER.map(function (c) { return '<option value="' + c + '">' + esc(NS.CATS[c].label) + '</option>'; }).join('') + '</select>' +
-          '<input type="text" name="tip" placeholder="Your tip (optional)" style="grid-column:1/-1;margin-top:8px"><button class="ui-btn sm" type="submit" style="margin-top:8px">' + UI.icon('search') + 'Find and add</button></form>' +
-          '<h3>' + UI.icon('pin') + 'Places</h3><div class="ed-g2"><input type="search" data-pq placeholder="Search" value="' + esc(st.pq) + '"><select data-pcat><option value="">All kinds</option>' +
+          '<h3>' + UI.icon('plus') + 'Add a place</h3><form data-addplace class="ed-g2"><input type="text" name="name" placeholder="Name, e.g. Café Rigensis" aria-label="Name of the place" required>' +
+          '<select name="cat" aria-label="Kind of place">' + NS.CAT_ORDER.map(function (c) { return '<option value="' + c + '">' + esc(NS.CATS[c].label) + '</option>'; }).join('') + '</select>' +
+          '<input type="text" name="tip" placeholder="Your tip (optional)" aria-label="Your tip (optional)" style="grid-column:1/-1;margin-top:8px"><button class="ui-btn sm" type="submit" style="margin-top:8px">' + UI.icon('search') + 'Find and add</button></form>' +
+          '<h3>' + UI.icon('pin') + 'Places</h3><div class="ed-g2"><input type="search" data-pq placeholder="Search" aria-label="Search the places" value="' + esc(st.pq) + '"><select data-pcat aria-label="Kind of place"><option value="">All kinds</option>' +
           NS.CAT_ORDER.map(function (c) { return '<option value="' + c + '"' + (st.pcat === c ? ' selected' : '') + '>' + esc(NS.CATS[c].label) + '</option>'; }).join('') + '</select></div>' +
           '<div data-plist>' + rows.slice(0, st.plimit).map(function (x) {
             var p = x.p, path = 'places.' + x.i;
             return '<div class="ed-place' + (p.hidden ? ' hid' : '') + '"><i class="dot" style="background:' + (NS.CATS[p.cat] || {}).color + '"></i><div class="nm"><b>' + esc(p.name) + '</b><small>' + esc((NS.CATS[p.cat] || {}).label || p.cat) + (x.walk ? ' · ' + x.walk + ' min' : '') + (p.wiki ? ' · Wikipedia' : '') + '</small>' +
-              (p.pinned || p.note ? '<input type="text" data-k="' + path + '.note" value="' + esc(p.note || '') + '" placeholder="Your tip for guests">' : '') + '</div>' +
-              '<button class="ed-icb' + (p.pinned ? ' on' : '') + '" data-flag="' + path + '.pinned" title="Star: recommend it">' + UI.icon('star') + '</button>' +
-              '<button class="ed-icb' + (p.hidden ? ' on' : '') + '" data-flag="' + path + '.hidden" title="Hide it">' + UI.icon('x') + '</button></div>';
+              (p.pinned || p.note ? '<input type="text" data-k="' + path + '.note" value="' + esc(p.note || '') + '" placeholder="Your tip for guests" aria-label="Your tip for guests: ' + esc(p.name) + '">' : '') + '</div>' +
+              '<button class="ed-icb' + (p.pinned ? ' on' : '') + '" data-flag="' + path + '.pinned" title="Star: recommend it" aria-label="Recommend ' + esc(p.name) + '" aria-pressed="' + !!p.pinned + '">' + UI.icon('star') + '</button>' +
+              '<button class="ed-icb' + (p.hidden ? ' on' : '') + '" data-flag="' + path + '.hidden" title="Hide it" aria-label="Hide ' + esc(p.name) + '" aria-pressed="' + !!p.hidden + '">' + UI.icon('x') + '</button></div>';
           }).join('') + '</div>' + (rows.length > st.plimit ? '<button class="ui-btn sm block" data-more style="margin-top:10px">Show more (' + (rows.length - st.plimit) + ')</button>' : '');
       },
 
@@ -334,7 +348,7 @@
         var detail = '';
         if (cur) {
           var p = 'personas.overrides.' + cur.id, s = NS.story(d, cur.id, { nights: st.pn || cur.nights || 2 });
-          detail = '<details class="ed-box" open><summary>' + NS.icon(cur.icon) + esc(cur.name) + '<span class="ed-box-tools"><button class="ed-icb" data-perclose title="Close">' + UI.icon('x') + '</button></span></summary>' +
+          detail = '<details class="ed-box" open><summary>' + NS.icon(cur.icon) + esc(cur.name) + '<span class="ed-box-tools"><button class="ed-icb" data-perclose title="Close" aria-label="Close">' + UI.icon('x') + '</button></span></summary>' +
             '<p class="small muted">' + esc(cur.line) + '</p>' +
             fld('Introduction (leave empty to write it automatically)', p + '.intro', { area: true, rows: 3, ph: s.intro }) +
             fld('Your tip for them', p + '.tip', { opt: true, ph: 'Ask for a table by the window at…' }) +
@@ -406,6 +420,8 @@
       var total = 0, done = 0;
       tr.groups.forEach(function (g) { g.texts.forEach(function (t) { total++; if (words[t] || NS.tIn(lang, t)) done++; }); });
       var stale = Object.keys(words).filter(function (k) { return !tr.all[k]; });
+      var checks = (d.i18n && d.i18n.check && d.i18n.check[lang]) || {};   // translations whose English was edited (carryTr)
+      var nchecks = Object.keys(checks).filter(function (k) { return tr.all[k] && words[k]; }).length;
       html += '<h3>' + UI.icon('globe') + 'Preview in</h3><div class="ui-seg" role="group" aria-label="Preview language">' + ['en'].concat(on).map(function (c) {
         return '<button type="button" data-plang="' + c + '" class="' + (st.plang === c ? 'on' : '') + '" aria-pressed="' + (st.plang === c) + '">' + esc(NS.LANGS[c].name) + '</button>'; }).join('') + '</div>' +
         '<h3>' + UI.icon('edit') + 'Your texts</h3>' +
@@ -414,13 +430,15 @@
         '<div class="ed-trbar"><div class="ed-trbar-t"><b>' + done + ' of ' + total + '</b> texts in ' + esc(NS.LANGS[lang].name) + '</div><div class="fit"><i style="--w:' + (total ? Math.round(done / total * 100) : 100) + '%"></i></div>' +
         '<label class="small"><input type="checkbox" data-tronly' + (st.tronly ? ' checked' : '') + '> Only the ones still in English</label></div>' +
         (stale.length ? '<div class="ed-check no">' + UI.icon('info') + '<span>' + stale.length + ' older translation' + (stale.length > 1 ? 's' : '') + ' no longer match' + (stale.length > 1 ? '' : 'es') + ' your English (you changed it).</span><button class="ui-btn sm" data-trclean>Remove</button></div>' : '') +
+        (nchecks ? '<div class="ed-check no">' + UI.icon('info') + '<span>' + nchecks + ' translation' + (nchecks > 1 ? 's' : '') + ' to check: you changed the English after translating. They are marked below.</span></div>' : '') +
         tr.groups.map(function (g) {
-          var rows = g.texts.filter(function (t) { return !st.tronly || !(words[t] || NS.tIn(lang, t)); });
+          var rows = g.texts.filter(function (t) { return !st.tronly || !(words[t] || NS.tIn(lang, t)) || (checks[t] && words[t]); });
           if (!rows.length) return '';
           return '<h4 class="ed-trg">' + esc(g.group) + '</h4>' + rows.map(function (t) {
             var auto = NS.tIn(lang, t), long = t.length > 70 || /\n/.test(t);
             var attrs = ' data-tr="' + esc(t) + '" lang="' + lang + '" aria-label="' + esc(NS.LANGS[lang].name + ': ' + t.slice(0, 60)) + '" placeholder="' + esc(auto || 'Shows in English until you translate it') + '"';
-            return '<div class="ed-tr"><p class="ed-tr-en">' + esc(t) + '</p>' + (long ? '<textarea rows="' + Math.min(10, Math.max(2, Math.ceil(t.length / 60))) + '"' + attrs + '>' + esc(words[t] || '') + '</textarea>'
+            var recheck = checks[t] && words[t] ? '<p class="ed-tr-check">' + UI.icon('info') + '<span>You changed the English. Does this still say the same?</span><button type="button" class="ui-btn sm" data-trok="' + esc(t) + '">Still right</button></p>' : '';
+            return '<div class="ed-tr"><p class="ed-tr-en">' + esc(t) + '</p>' + recheck + (long ? '<textarea rows="' + Math.min(10, Math.max(2, Math.ceil(t.length / 60))) + '"' + attrs + '>' + esc(words[t] || '') + '</textarea>'
               : '<input type="text"' + attrs + ' value="' + esc(words[t] || '') + '">') + '</div>';
           }).join('');
         }).join('') +
@@ -459,6 +477,23 @@
         });
       });
     }
+    /* Take a deleted file out of the site: list entries go (plain refs and {src} items), single fields are emptied. */
+    function dropRef(node, ref) {
+      var n = 0;
+      if (Array.isArray(node)) {
+        for (var i = node.length - 1; i >= 0; i--) {
+          var x = node[i];
+          if (x === ref || (x && typeof x === 'object' && !Array.isArray(x) && x.src === ref)) { node.splice(i, 1); n++; }
+          else if (x && typeof x === 'object') n += dropRef(x, ref);
+        }
+      } else if (node && typeof node === 'object') {
+        Object.keys(node).forEach(function (k) {
+          if (node[k] === ref) { node[k] = ''; n++; }
+          else if (node[k] && typeof node[k] === 'object') n += dropRef(node[k], ref);
+        });
+      }
+      return n;
+    }
     function putRefs(path, refs, single, asObj) {
       if (!refs.length) return;
       if (single) set(st.data, path, refs[0]);
@@ -474,6 +509,8 @@
         if (!st.data.i18n || typeof st.data.i18n !== 'object') st.data.i18n = {};
         var bag = st.data.i18n[tl] = st.data.i18n[tl] || {};
         if (val.trim()) bag[key] = val; else delete bag[key];
+        var ck = (st.data.i18n.check || {})[tl];
+        if (ck && ck[key]) { delete ck[key]; var note = t.parentNode.querySelector('.ed-tr-check'); if (note) note.remove(); }   // the owner has looked at it
         changed();
         return;
       }
@@ -482,8 +519,33 @@
       var v = t.value;
       if (t.hasAttribute('data-num')) v = v === '' ? null : +v;
       if (t.hasAttribute('data-csv')) v = v.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      var was = get(st.data, t.getAttribute('data-k'));
       set(st.data, t.getAttribute('data-k'), v);
+      if (typeof v === 'string' && (typeof was === 'string' || was == null)) carryTr(t.getAttribute('data-k'), was || '', v);
       changed({ top: /hotel\.name/.test(t.getAttribute('data-k')) });
+    }
+    /* Translations are keyed by the English text. When the owner edits the English (a typo, a new price), its
+       translations move to the new wording instead of being orphaned, and are marked "check" in the Languages tab
+       (data.i18n.check[lang][english]) until the owner looks at them. An emptied field remembers its last wording,
+       so select-all, delete, retype keeps the translations too. */
+    function carryTr(path, was, now) {
+      var all = st.data.i18n;
+      if (!all || typeof all !== 'object' || was === now) return;
+      if (!now.trim()) { if (was.trim()) st.trgap[path] = was; return; }
+      if (!was.trim()) { was = st.trgap[path] || ''; if (!was) return; }
+      delete st.trgap[path];
+      var tr = null;
+      EXTRA_LANGS.forEach(function (c) {
+        var bag = all[c];
+        if (!bag || typeof bag !== 'object' || !bag[was] || bag[now]) return;
+        tr = tr || translatable(st.data);
+        if (!tr.all[now]) return;                     // not a text the site translates
+        bag[now] = bag[was];
+        var check = all.check = (all.check && typeof all.check === 'object') ? all.check : {};
+        var ck = check[c] = check[c] || {};
+        ck[now] = 1;
+        if (!tr.all[was]) { delete bag[was]; delete ck[was]; }   // the old wording is used nowhere else
+      });
     }
     function onChange(e) {
       var t = e.target;
@@ -513,7 +575,8 @@
       e.preventDefault();
       var v = UI.formData(e.target), h = st.data.hotel || {};
       if (!v.name.trim()) return;
-      UI.busy(e.target.querySelector('[type=submit]'), NSScan.geocode(v.name + ', ' + (h.city || ''))).then(function (rows) {
+      // the address search not answering must not lose the place: it is added at the hotel, as when it isn't found
+      UI.busy(e.target.querySelector('[type=submit]'), NSScan.geocode(v.name + ', ' + (h.city || '')).catch(function () { return []; })).then(function (rows) {
         var near = rows.filter(function (r) { return h.lat == null || NS.dist(h.lat, h.lng, r.lat, r.lng) < 6000; })[0];
         var place = { id: 'c' + Date.now().toString(36), name: v.name.trim(), cat: v.cat, lat: near ? near.lat : h.lat, lng: near ? near.lng : h.lng, pinned: true };
         if (v.tip) place.note = v.tip.trim();
@@ -528,12 +591,19 @@
       if ((b = t.closest('[data-plang]'))) { st.plang = b.getAttribute('data-plang'); post({ type: 'ns-lang', lang: st.plang }); drawPanel(); return; }
       if ((b = t.closest('[data-trlang]'))) { st.trlang = b.getAttribute('data-trlang'); drawPanel(); return; }
       if (t.closest('[data-trclean]')) {
-        var tr0 = translatable(st.data), bag0 = (st.data.i18n || {})[st.trlang] || {};
+        var tr0 = translatable(st.data), bag0 = (st.data.i18n || {})[st.trlang] || {}, ck0 = ((st.data.i18n || {}).check || {})[st.trlang] || {};
         Object.keys(bag0).forEach(function (k) { if (!tr0.all[k]) delete bag0[k]; });
+        Object.keys(ck0).forEach(function (k) { if (!tr0.all[k]) delete ck0[k]; });
+        changed({ panel: true }); return;
+      }
+      if ((b = t.closest('[data-trok]'))) {
+        var ck1 = ((st.data.i18n || {}).check || {})[st.trlang] || {};
+        delete ck1[b.getAttribute('data-trok')];
         changed({ panel: true }); return;
       }
       if ((b = t.closest('[data-add]'))) {
         var tpl = b.getAttribute('data-tpl') ? JSON.parse(b.getAttribute('data-tpl')) : { id: 'r' + Date.now().toString(36), name: 'New room', beds: '1 double bed', guests: '2', tags: [], features: [], photos: [] };
+        if (b.getAttribute('data-add') === 'rooms') st.opened[tpl.id] = true;   // a new room opens, ready to fill in
         list(st.data, b.getAttribute('data-add')).push(tpl); changed({ panel: true }); return;
       }
       if ((b = t.closest('[data-del]'))) {
@@ -574,19 +644,31 @@
         return;
       }
       if ((b = t.closest('[data-libdel]'))) {
-        UI.confirm({ title: 'Delete this file?', text: 'It disappears from every place it is used.', ok: 'Delete', danger: true }).then(function (yes) {
-          if (yes) UI.api('delete_media', b.getAttribute('data-libdel')).then(function () { st.media = null; drawPanel(); });
+        UI.confirm({ title: 'Delete this file?', text: 'It is taken off your site everywhere it is used.', ok: 'Delete', danger: true }).then(function (yes) {
+          if (yes) UI.api('delete_media', b.getAttribute('data-libdel')).then(function () {
+            st.media = null;
+            var n = dropRef(st.data, 'm:' + b.getAttribute('data-libdel'));   // no broken pictures left on the site
+            if (n) { UI.toast('Deleted, and taken out of ' + UI.plural(n, 'place') + ' on your site.', 'ok'); changed({ panel: true }); } else drawPanel();
+          });
         });
         return;
       }
       if ((b = t.closest('[data-draft]'))) {
         var what = b.getAttribute('data-draft');
-        if (what === 'story') set(st.data, 'story.body', NS.draft.story(st.data));
-        if (what === 'neighborhood') set(st.data, 'neighborhood.intro', NS.draft.neighborhood(st.data));
-        if (what === 'highlights') st.data.highlights = NS.draft.highlights(st.data);
-        if (what === 'faq') { var have = (st.data.faq || []).map(function (f) { return f.q; }); list(st.data, 'faq'); NS.draft.faq(st.data).forEach(function (f) { if (have.indexOf(f.q) < 0) st.data.faq.push(f); }); }
-        UI.toast('Drafted. Change anything you like.', 'ok');
-        changed({ panel: true }); return;
+        var mine = what === 'story' ? String(get(st.data, 'story.body') || '').trim() : what === 'neighborhood' ? String(get(st.data, 'neighborhood.intro') || '').trim()
+          : what === 'highlights' ? (st.data.highlights || []).some(function (x) { return x && (String(x.title || '').trim() || String(x.text || '').trim()); }) : '';
+        var write = function () {
+          if (what === 'story') { var s0 = get(st.data, 'story.body') || '', s1 = NS.draft.story(st.data); set(st.data, 'story.body', s1); carryTr('story.body', s0, s1); }
+          if (what === 'neighborhood') { var n0 = get(st.data, 'neighborhood.intro') || '', n1 = NS.draft.neighborhood(st.data); set(st.data, 'neighborhood.intro', n1); carryTr('neighborhood.intro', n0, n1); }
+          if (what === 'highlights') st.data.highlights = NS.draft.highlights(st.data);
+          if (what === 'faq') { var have = (st.data.faq || []).map(function (f) { return f.q; }); list(st.data, 'faq'); NS.draft.faq(st.data).forEach(function (f) { if (have.indexOf(f.q) < 0) st.data.faq.push(f); }); }
+          UI.toast(what === 'faq' ? 'Added what was missing. Change anything you like.' : 'Drafted. Change anything you like.', 'ok');
+          changed({ panel: true });
+        };
+        // what the owner wrote is never replaced without asking (the FAQ button only adds)
+        if (mine) UI.confirm({ title: what === 'highlights' ? 'Replace your reasons?' : 'Replace your text?', text: 'A new draft is written from your facts and takes the place of what is there now.', ok: 'Replace' }).then(function (yes) { if (yes) write(); });
+        else write();
+        return;
       }
       if ((b = t.closest('[data-autoper]'))) { set(st.data, 'personas.enabled', NS.rankPersonas(st.data).slice(0, 8).map(function (x) { return x.p.id; })); changed({ panel: true, top: true }); return; }
       if ((b = t.closest('[data-per]'))) { hooks.persona(b.getAttribute('data-per')); return; }
@@ -613,7 +695,7 @@
         UI.confirm({ title: 'Moved to ' + r.label.split(',').slice(0, 3).join(','), text: 'Scan the neighbourhood again from the new position?', ok: 'Scan again' }).then(function (yes) {
           if (yes) { hooks.tab('area'); rescan(el.querySelector('[data-rescan]')); }
         });
-      });
+      }, function () { UI.toast('The address search is not answering right now. Try again in a minute.', 'error'); });
     }
     function rescan(btn) {
       var h = st.data.hotel || {};
@@ -621,17 +703,44 @@
       var rsel = el.querySelector('[data-radius]'), radius = rsel ? +rsel.value : 1300;
       UI.toast('Scanning the neighbourhood… this can take up to a minute.');
       UI.busy(btn, (window.NS_TEST_SCAN ? Promise.resolve(window.NS_TEST_SCAN) : NSScan.scan(h.lat, h.lng, { radius: radius }))).then(function (r) {
-        var old = {};
-        (st.data.places || []).forEach(function (p) { old[p.id] = p; });
-        var keep = (st.data.places || []).filter(function (p) { return /^c/.test(p.id); });
-        var fresh = r.places.map(function (p) { var o = old[p.id]; if (o) { ['hidden', 'pinned', 'note'].forEach(function (k) { if (o[k]) p[k] = o[k]; }); } return p; });
-        st.data.places = fresh.concat(keep);
-        var own = (st.data.credits || []).filter(function (c) { return !/OpenStreetMap|Wikipedia|Wikimedia/.test(c.text); });
-        st.data.credits = r.credits.concat(own);
-        st.data.scan = { at: r.scanned || new Date().toISOString(), radius: radius, sources: r.sources || [] };
-        UI.toast(r.places.length + ' places found.', 'ok');
-        changed({ panel: true });
-      }, function (err) { UI.toast('The scan failed: ' + err.message, 'error'); });
+        var before = (st.data.places || []).filter(function (p) { return !/^c/.test(p.id); });
+        // The map services answer with nothing when they are busy: that must never empty the owner's list.
+        if (!r.places.length) { UI.toast('The scan found nothing this time (the map services may be busy). Your places are unchanged.', 'error'); return; }
+        var apply = function () {
+          var res = mergeScan(st.data.places || [], r.places);
+          st.data.places = res.places;
+          var own = (st.data.credits || []).filter(function (c) { return !/OpenStreetMap|Wikipedia|Wikimedia/.test(c.text); });
+          st.data.credits = r.credits.concat(own);
+          st.data.scan = { at: r.scanned || new Date().toISOString(), radius: radius, sources: r.sources || [] };
+          UI.toast(r.places.length + ' places found.' + (res.kept ? ' ' + res.kept + ' you starred or wrote a tip for stay as well.' : ''), 'ok');
+          changed({ panel: true });
+        };
+        if (before.length >= 20 && r.places.length < before.length / 2) {
+          UI.confirm({ title: 'Only ' + r.places.length + ' places this time', text: 'You have ' + before.length + ' now. A much shorter list usually means a map service was busy. Replace your list anyway? Places you starred, hid or wrote a tip for are kept either way.', ok: 'Replace' })
+            .then(function (yes) { if (yes) apply(); else UI.toast('Your places are unchanged.'); });
+        } else apply();
+      }, function (err) { UI.toast('The scan failed: ' + err.message + ' Your places are unchanged.', 'error'); });
+    }
+    /* A new scan over the old list. The owner's work survives: stars, tips and hidden flags follow a place by its id,
+       or (the two map sources number places differently) by name + kind within 150 m; a starred or annotated place the
+       new scan misses stays; the owner's own places (ids starting with c) always stay. */
+    function mergeScan(old, fresh) {
+      var byId = {}, byName = {}, used = {};
+      var nameKey = function (p) { return (p.cat || '') + '|' + String(p.name || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+      old.forEach(function (p) { byId[p.id] = p; (byName[nameKey(p)] = byName[nameKey(p)] || []).push(p); });
+      var out = fresh.map(function (p) {
+        var o = byId[p.id];
+        if (!o) o = (byName[nameKey(p)] || []).filter(function (x) { return !used[x.id] && !/^c/.test(x.id) && NS.dist(x.lat, x.lng, p.lat, p.lng) < 150; })[0];
+        if (o) { used[o.id] = 1; ['hidden', 'pinned', 'note'].forEach(function (k) { if (o[k]) p[k] = o[k]; }); }
+        return p;
+      });
+      var kept = 0;
+      old.forEach(function (p) {
+        if (used[p.id]) return;
+        if (/^c/.test(p.id)) out.push(p);
+        else if (p.pinned || p.note) { out.push(p); kept++; }
+      });
+      return { places: out, kept: kept };
     }
 
     return {

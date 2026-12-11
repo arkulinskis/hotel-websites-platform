@@ -99,7 +99,8 @@ def admin_transfer_site(site_id, email):
         s.update(owner=u, pending_owner=None)
         return C.ok(message="%s now owns this site." % C.name_of(u))
     s.update(owner=None, pending_owner=email)
-    return C.ok(message="Saved. The site will belong to %s as soon as they sign up with that email." % email)
+    return C.ok(message="Saved. The site will belong to %s as soon as they sign in with Continue with Google. "
+                        "If they sign up with a password instead, hand it over again afterwards." % email)
 
 
 @anvil.server.callable(require_user=True)

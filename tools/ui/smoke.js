@@ -39,7 +39,9 @@
     location.hash = '#landing';
     await until(() => window.UI_READY && location.hash === '#landing', 'signed out', 20000);
   }
-  async function signUpOrIn(email, pw, name) {
+  /* `older` = passwords another test may have given this account in the local database (it outlives the container):
+     tools/ui/plans.js on the payments branches makes admin@example.com with its own. */
+  async function signUpOrIn(email, pw, name, older) {
     location.hash = '#auth/signup';
     await until(() => window.UI_READY && $$('.au-card input').length >= 3, 'sign-up form');
     const inputs = $$('.au-card input[type=text], .au-card input[type=email], .au-card input[type=password]');
@@ -49,10 +51,13 @@
     try { await until(() => location.hash === '#sites' && window.UI_READY, 'signed up', 20000); return; } catch (e) { /* exists: sign in */ }
     location.hash = '#auth';
     await sleep(1500);
-    const ins = $$('.au-card input[type=email], .au-card input[type=password]');
-    type(ins[0], email); type(ins[1], pw);
-    $$('.anvil-role-btn-block button').find((b) => /Sign in/.test(b.textContent)).click();
-    await until(() => location.hash === '#sites' && window.UI_READY, 'signed in', 30000);
+    for (const p of [pw].concat(older || [])) {
+      const ins = $$('.au-card input[type=email], .au-card input[type=password]');
+      type(ins[0], email); type(ins[1], p);
+      $$('.anvil-role-btn-block button').find((b) => /Sign in/.test(b.textContent)).click();
+      try { await until(() => location.hash === '#sites' && window.UI_READY, 'signed in', 12000); return; } catch (e) { /* next password */ }
+    }
+    throw new Error('could not sign in as ' + email + ' (local test data only: `docker volume rm nouveaustay-data` starts it fresh)');
   }
   try {
     for (const h of ['#landing', '#explore', '#auth', '#auth/signup']) await check(h);
@@ -72,12 +77,13 @@
     await check('#sites');
     // admin
     await signOut();
-    await signUpOrIn('admin@example.com', 'Nv-local-7qLp2-Xr9k', 'Admin Tester');
+    await signUpOrIn('admin@example.com', 'Nv-local-7qLp2-Xr9k', 'Admin Tester', ['Hb-local-admin-Kq7-2026', 'Local-smoke-Admin-7Qx-' + location.port]);
     for (const h of ['#admin', '#admin/sites', '#admin/feedback', '#admin/users', '#admin/demo', '#sites']) await check(h);
     log.push(bad.length ? 'PROBLEMS: ' + bad.join(' | ') : 'PASSED');
     return { ok: !bad.length, log: log };
   } catch (e) {
     log.push(String(e && e.message || e));
+    log.push('AT ' + location.hash + ' :: ' + document.body.innerText.slice(0, 700).replace(/\s+/g, ' '));
     return { ok: false, log: log };
   }
 })();

@@ -86,9 +86,18 @@ class PublishPanel(PublishPanelTemplate):
     @handle("publish_button", "click")
     def publish_button_click(self, **event_args):
         p = self.page
+        live = p.site.get("status") == "published"
+        new_slug = (self.slug_box.text or "").strip().lower()
+        if live and new_slug and p.site.get("slug") and new_slug != p.site.get("slug"):
+            if not ns.ask("Change your address?", "Your site moves to the new address. Links to the old one, and QR cards you "
+                          "already printed, stop working.", "Change the address"):
+                self.slug_box.text = p.site.get("slug")
+                return
         self.publish_button.enabled = False
         try:
-            p.save()
+            if not p.save(wait=True):  # never publish an older draft than the one on screen
+                state.toast("Not published: your latest changes couldn't be saved yet. Please try again in a moment.", "error")
+                return
             r = state.call("publish_site", p.site_id, self.slug_box.text or None)
         finally:
             self.publish_button.enabled = True
@@ -134,7 +143,7 @@ class PublishPanel(PublishPanelTemplate):
         p = self.page
         button.enabled = False
         try:
-            p.save()
+            p.save(wait=True)  # (the download is made from what is on screen either way)
             r = window.NSApp.exportSite(p.ed.data(), p.site.get("slug") or "hotel", {"single": single})
             state.toast("Downloaded: %s, %.1f MB." % (state.plural(int(r.files), "file"), float(r.bytes) / 1048576), "ok")
         except Exception as e:
@@ -153,7 +162,9 @@ class PublishPanel(PublishPanelTemplate):
     # ---------------------------------------------------------------- more
     @handle("dup_button", "click")
     def dup_button_click(self, **event_args):
-        self.page.save()
+        if not self.page.save(wait=True):
+            state.toast("Your latest changes couldn't be saved yet, so no copy was made. Please try again in a moment.", "error")
+            return
         r = state.call("duplicate_site", self.page.site_id)
         if r:
             state.toast("Copy made.", "ok")

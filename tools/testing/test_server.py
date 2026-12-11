@@ -158,6 +158,9 @@ site = ok(call("get_site", sid))["site"]
 assert site["status"] == "draft" and site["version"] == 1 and site["mine"]
 assert site["data"]["booking"]["channels"][0]["url"] == "", "javascript: links are removed"
 assert site["data"]["booking"]["channels"][1]["url"] == "https://hotels.com/x"
+SC = M["Sites"].clean_data
+assert SC("java\tscript:alert(1)") == "" and SC(" Java\nScript :x") == "" and SC("vb script:x") == "" and SC("data:text/html,<b>") == "", "gaps don't hide a script link"
+assert SC("Data: we keep none.") == "Data: we keep none." and SC("File: see the PDF") == "File: see the PDF", "ordinary sentences survive"
 assert "__junk" not in site["data"]
 r2 = ok(call("create_site", starter))
 assert T.sites.get_by_id(r2["id"])["slug"] == "hotel-araisi-rose-2", "slugs stay unique"
@@ -233,7 +236,27 @@ row_ = T.sites.get_by_id(sid); live_ = dict(row_["live"]); live_["hotel"] = dict
 assert "</script><script>alert(1)" not in H.hosted(slug="rose-hotel").body, "data can't close the script tag"
 assert H.hosted(slug="nope").status == 404
 assert H.hosted(slug=None).status == 404
-assert H.hosted(slug="hotel-kristofs").status == 200
+kpage = H.hosted(slug="hotel-kristofs")
+assert kpage.status == 200
+kbody = kpage.body
+ns_ = kbody[kbody.index("<noscript>"):kbody.index("</noscript>")]
+assert "<h2>Rooms</h2>" in ns_ and "Classic Double Room" in ns_ and "<h2>Questions</h2>" in ns_ and "booking.com" in ns_, "crawlers read rooms, questions and booking links"
+assert "**" not in ns_ and "<script" not in ns_
+assert '"@type":"FAQPage"' in kbody and '"name":"Free Wi-Fi"' in kbody and '"@type":"HotelRoom"' in kbody
+boot_ = kbody[kbody.index("NSSite.boot("):]
+assert '"todo"' not in boot_ and '"sources"' not in boot_ and '"rooms"' in boot_, "the owner's to-do list and notes stay out of the public page"
+pub_ = importlib.import_module("app.Hosting").public_data({"rooms": [], "todo": ["x"], "i18n": {"lv": {"Hello": "Sveiki"}, "check": {"lv": {"Hello": 1}}}})
+assert pub_ == {"rooms": [], "i18n": {"lv": {"Hello": "Sveiki"}}}, "the editor's check-this-translation marks stay out of the public page"
+evil = {"hotel": {"name": "<img src=x onerror=1>", "features": ["<b>"], "phone": "<i>"}, "story": {"body": "a</noscript><script>x</script>"},
+        "rooms": [{"name": "<u>R</u>", "text": 5}, "junk"], "faq": [{"q": "<q>", "a": "<a>"}, {"q": 1, "a": 2}], "highlights": "junk",
+        "booking": {"channels": [{"kind": "other", "url": "javascript:alert(1)"}, {"kind": "x", "url": "https://ok.example/?a=1&b=2", "label": "<Go>"}]}}
+eh = H0.crawler_html(evil)
+assert "<img" not in eh and "<script" not in eh and "</noscript" not in eh and "javascript:" not in eh and "<u>" not in eh and "&lt;Go&gt;" in eh
+assert 'href="https://ok.example/?a=1&amp;b=2"' in eh
+assert H0.crawler_html({}) == "<h1>Hotel</h1>" and H0.faq_data({}) is None
+sm = importlib.import_module("app.seo_routes").sitemap_xml("https://arvistay.com")
+assert "/riga/hotel-kristofs</loc>" in sm and "/riga/rose-hotel</loc>" in sm and sm.count("<urlset") == 1 and sm.strip().endswith("</urlset>"), sm[:600]
+assert not any(d_["slug"] + "</loc>" in sm for d_ in T.sites.search(is_demo=True)), "demo hotels stay out of the sitemap"
 for i in range(3):
     H.hit(s="rose-hotel", e="view")
 H.hit(s="rose-hotel", e="p", p="foodie")
@@ -369,6 +392,9 @@ ok(call("admin_transfer_site", kr.get_id(), "Dad@Example.com"))
 assert kr["pending_owner"] == "dad@example.com" and kr["owner"] is None
 dad = person("dad@example.com", "Dad")
 as_user(dad)
+dad["password_hash"] = "x"  # a password account with an unconfirmed address: anyone could have typed dad's email
+assert call("my_sites")["sites"] == [] and kr["owner"] is None, "an unproven address doesn't claim a waiting site"
+dad["password_hash"] = None  # Google sign-in
 assert [s["name"] for s in call("my_sites")["sites"]] == ["Boutique Hotel Kristofs"], "a handed-over site is claimed at sign-in"
 assert kr["owner"] == dad and kr["pending_owner"] is None
 ok(call("get_site", kr.get_id()))

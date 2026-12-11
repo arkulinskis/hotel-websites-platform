@@ -78,4 +78,4 @@ def serve(key, **kw):
         return anvil.server.HttpResponse(404, "Not found")
     return anvil.server.HttpResponse(200, m["file"], headers={"Cache-Control": "public, max-age=31536000, immutable",
                                                              "Content-Type": m["mime"] or m["file"].content_type,
-                                                             "Access-Control-Allow-Origin": "*"})
+                                                             "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff"})

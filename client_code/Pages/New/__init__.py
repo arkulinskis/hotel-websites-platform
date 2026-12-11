@@ -121,10 +121,13 @@ class New(NewTemplate):
         try:
             rows = _js_json(window.NSScan.geocode(st["query"]))
         except Exception:
-            rows = []
+            # both address services are down or the connection dropped: not the same as "no such address"
+            self.find_button.enabled = True
+            state.toast("The address search is not answering right now. Try again in a minute.", "error")
+            return
         self.find_button.enabled = True
         st["results"], st["searched"] = rows, True
-        st["pick"] = rows[0] if rows else None
+        self._set_pick(rows[0] if rows else None)
         self.draw()
 
     @handle("address_box", "pressed_enter")
@@ -133,8 +136,17 @@ class New(NewTemplate):
 
     def _pick_result(self, i, **event_args):
         self.st["name"] = (self.name_box.text or "").strip() or self.st["name"]
-        self.st["pick"] = self.st["results"][i]
+        self._set_pick(self.st["results"][i])
         self.draw()
+
+    def _set_pick(self, pick):
+        """Choose the hotel's spot. Another spot = another neighbourhood: the old scan and the profiles ranked from it go."""
+        st = self.st
+        old = st["pick"]
+        moved = (old or {}).get("lat") != (pick or {}).get("lat") or (old or {}).get("lng") != (pick or {}).get("lng")
+        st["pick"] = pick
+        if moved:
+            st["scan"], st["personas"], st["radius"] = None, [], 1300
 
     @handle("next0", "click")
     def next0_click(self, **event_args):
@@ -151,7 +163,7 @@ class New(NewTemplate):
 
     def _run_scan(self):
         st = self.st
-        p = st["pick"]
+        p, radius = st["pick"], st["radius"]
         try:
             test = getattr(window, "NS_TEST_SCAN", None)
             if test:
@@ -161,7 +173,10 @@ class New(NewTemplate):
         except Exception as e:
             r = {"places": [], "credits": []}
             state.toast("The scan did not finish (%s). You can add places in the editor." % e, "error")
-        st["scan"], st["scanning"] = r, False
+        st["scanning"] = False
+        if st["pick"] is p and st["radius"] == radius:
+            st["scan"] = r
+        # else: the owner picked another address (or a wider circle) while this ran; draw() starts the right scan
         if st["step"] == 1:
             self.draw()
 
@@ -247,7 +262,7 @@ class New(NewTemplate):
                  "checkin": self.checkin_box.text or "15:00", "checkout": self.checkout_box.text or "11:00",
                  "features": st["features"], "palette": st["palette"], "fonts": self.fonts_box.selected_value or "belle",
                  "personas": st["personas"], "places": scan.get("places") or [], "credits": scan.get("credits") or [],
-                 "scan": {"at": scan.get("scanned") or str(window.Date().toISOString()), "radius": st["radius"],
+                 "scan": {"at": scan.get("scanned") or str(anvil.js.new(window.Date).toISOString()), "radius": st["radius"],
                           "sources": scan.get("sources") or []}}
         data = ns.new_site_data(facts)
         self.create_button.enabled = False

@@ -44,6 +44,11 @@
   /* walking minutes: streets are ~30% longer than a straight line, 80 m a minute */
   NS.walkMin = function (m) { return Math.max(1, Math.round(m * 1.3 / 80)); };
   NS.fmtWalk = function (min) { return min <= 1 ? NS.t('1 min walk') : min > 45 ? NS.t('{n} min by tram or taxi', { n: Math.round(min / 6) }) : NS.t('{n} min walk', { n: min }); };
+  /* The same inside a sentence. English wants an article ("is a 4 min walk from", "an 8 min walk"); the other languages don't. */
+  NS.aWalk = function (min) {
+    var s = NS.fmtWalk(min);
+    return NS.lang === 'en' && min <= 45 ? (min === 8 || min === 11 || min === 18 ? 'an ' : 'a ') + s : s;
+  };
   NS.firstSentence = function (text, max) {
     text = String(text || '').replace(/\s+/g, ' ').trim();
     if (!text) return '';
@@ -329,7 +334,7 @@
     var landmark = places.filter(function (x) { return x.cat === 'sight' && x.wiki; })[0] || places.filter(function (x) { return w[x.cat] > 0; })[0];
     var top2 = activityCats.concat(['cafe', 'restaurant', 'bar']).filter(function (c, i, a) { return a.indexOf(c) === i && w[c] > 0; }).slice(0, 2);
     var counts = top2.map(function (c) { return { c: c, n: NS.countWithin(places, c, 10) }; }).filter(function (x) { return x.n > 0; });
-    var intro = NS.tr(ov.intro) || (NS.t(p.hook) + ' ' + (landmark ? NS.t('{hotel} is {walk} from {place}', { hotel: name, walk: NS.fmtWalk(landmark.walk), place: landmark.name }) +
+    var intro = NS.tr(ov.intro) || (NS.t(p.hook) + ' ' + (landmark ? NS.t('{hotel} is {walk} from {place}', { hotel: name, walk: NS.aWalk(landmark.walk), place: landmark.name }) +
       (counts.length ? NS.t(', with {list} within ten minutes on foot.', { list: counts.map(function (x) { return NS.t('{n} {things}', { n: x.n, things: NS.t(NS.CATS[x.c].plural) }); }).join(NS.t(' and ')) }) : '.') : ''));
     var tips = [];
     (p.perks || []).forEach(function (k) {
@@ -365,7 +370,7 @@
       var lm = places.filter(function (x) { return x.cat === 'sight' && x.wiki; }).slice(0, 2);
       return NS.t('Welcome to {hotel}', { hotel: h.name || NS.t('our hotel') }) + (h.area ? NS.t(', in the heart of {area}', { area: h.area }) : '') + '. ' +
         (h.building ? NS.tr(h.building) + ' ' : '') +
-        (lm.length ? NS.t('From our door it is {list}. ', { list: lm.map(function (x) { return NS.t('{walk} to {place}', { walk: NS.fmtWalk(x.walk), place: x.name }); }).join(NS.t(' and ')) }) : '') +
+        (lm.length ? NS.t('From our door it is {list}. ', { list: lm.map(function (x) { return NS.t('{walk} to {place}', { walk: NS.aWalk(x.walk), place: x.name }); }).join(NS.t(' and ')) }) : '') +
         NS.t('We are a small, personal hotel: we know our guests by name, and we love sharing the places we go ourselves.');
     },
     neighborhood: function (data) {

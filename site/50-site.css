@@ -634,6 +634,18 @@
   .ns-walk-nav .ns-btn { padding: 8px 12px; }
   .ns-dine-pics img { border-radius: 999px 999px 14px 14px; }
 }
+/* Small accent-coloured words. --at is the accent moved towards the ink until it reads at 4.5:1 on the page colour,
+   --ad the same for the dark bands (both set in applyTheme, 30-render.js): the gilt alone is too pale for small text
+   on most palettes. Lines, icons and ornaments keep the pure accent. */
+/* design-ok: kicker-eyebrow (hotel-site look, kept as published) */
+.ns-eyebrow, .ns-hl h3 em, .ns-pg li button em, .ns-lm-walk, .ns-walk figcaption b, .ns-request-perk b, .ns-room-ask:hover { color: var(--at, var(--a)); }
+/* design-ok: kicker-eyebrow (hotel-site look, kept as published) */
+.ns-s-personas .ns-eyebrow, .ns-s-dining .ns-eyebrow, .ns-s-dining a:not(.ns-btn), .ns-per-now a, .ns-per-now button, .ns-foot a { color: var(--ad, var(--a)); }
+.ns-per.on small { opacity: 1; }
+/* Keyboard focus: one visible ring everywhere (white on the dark bands and over photos). */
+.ns a:focus-visible, .ns button:focus-visible, .ns summary:focus-visible, .ns select:focus-visible, .ns img[data-lb]:focus-visible { outline: 2px solid var(--p); outline-offset: 3px; }
+.ns-s-hero :focus-visible, .ns-s-personas :focus-visible, .ns-s-dining :focus-visible, .ns-foot :focus-visible, .ns-modal.dark :focus-visible { outline-color: #fff !important; }
+.ns-modal-box:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   .ns *, .ns-sec.reveal { animation: none !important; transition: none !important; }
   .ns-sec.reveal { opacity: 1; transform: none; }

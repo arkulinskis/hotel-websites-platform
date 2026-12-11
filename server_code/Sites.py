@@ -17,18 +17,21 @@ import anvil.tables as tables
 import anvil.tables.query as tq
 
 from . import common as C
-from . import DemoData
+from . import AdminAccess, DemoData
 
 MAX_SITES = 12
 MAX_BYTES = 900000          # the JSON of one site
 RESERVED = {"admin", "api", "app", "www", "help", "about", "new", "edit", "explore", "login", "signup", "static", "theme", "m", "s", "hit"}
-BAD_URL = re.compile(r"^[\s\x00-\x1f]*(javascript|vbscript|data|file|blob)\s*:", re.I)
+BAD_URL = re.compile(r"^(javascript|vbscript):|^data:text/html", re.I)   # tested after gaps are removed, see clean_data
+GAPS = re.compile(r"[\x00-\x20\x7f]+")  # browsers ignore tabs, new lines and spaces inside an address: "java\tscript:" runs
 
 
 # ----------------------------------------------------------------------------------------------- helpers
 def clean_data(value, depth=0, texts=False):
     """A JSON-safe copy of what the browser sent: plain types only, strings capped, dangerous URL schemes removed.
-    Every page escapes text when drawing; this stops `javascript:` links reaching pages served from the app's domain.
+    Every page escapes text when drawing and the renderer only links to http(s), mailto and tel (NS.safeUrl in
+    site/30-render.js); this is the second lock, so `javascript:` links never reach pages served from the app's domain.
+    Ordinary sentences that start with "Data:" or "File:" are kept (they used to be blanked).
     texts=True inside data.i18n: translations are keyed by the English text itself, so keys stay long there."""
     if depth > 12:
         return None
@@ -47,7 +50,7 @@ def clean_data(value, depth=0, texts=False):
     if isinstance(value, (int, float)):
         return value if value == value and abs(value) < 1e12 else 0
     s = str(value)[:20000]
-    if BAD_URL.match(s):
+    if BAD_URL.match(GAPS.sub("", s[:300])):
         return ""
     return s
 
@@ -109,9 +112,11 @@ def summary(site, user=None):
 
 
 def claim_pending(user):
-    """Sites an admin handed to this email before the person signed up."""
+    """Sites an admin handed to this email before the person signed up. Only for a proven address (Google sign-in or a
+    confirmed email): email confirmation is off, so otherwise anyone could sign up with the owner's address first and
+    take the site. An unproven account gets the site when the admin hands it over again (Admin -> Sites)."""
     email = (user["email"] or "").lower()
-    if not email:
+    if not email or not AdminAccess.verified(user):
         return
     for s in app_tables.sites.search(pending_owner=email):
         s.update(owner=user, pending_owner=None)

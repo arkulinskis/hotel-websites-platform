@@ -8,11 +8,22 @@
     maplibre: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
     maplibreCss: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'
   };
+  /* The fingerprints of exactly those two files (sha384): the browser refuses the map library if the copy it gets
+     from the CDN is not byte-for-byte this one. Change them together with the version above. */
+  NS.SRI = {
+    'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js': 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj',
+    'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css': 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V'
+  };
+  /* True when the guest asked their device for less motion: no automatic spinning, panning or autoplay then. */
+  NS.calm = function () {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (x) { return false; }
+  };
   var loading = {};
   NS.loadScript = function (src) {
     if (loading[src]) return loading[src];
     loading[src] = new Promise(function (resolve, reject) {
       var s = document.createElement('script');
+      if (NS.SRI[src]) { s.integrity = NS.SRI[src]; s.crossOrigin = 'anonymous'; }
       s.src = src; s.async = true; s.onload = resolve; s.onerror = function () { delete loading[src]; reject(new Error('could not load ' + src)); };
       document.head.appendChild(s);
     });
@@ -20,7 +31,9 @@
   };
   NS.loadCss = function (href) {
     if (document.querySelector('link[href="' + href + '"]')) return;
-    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l);
+    var l = document.createElement('link'); l.rel = 'stylesheet';
+    if (NS.SRI[href]) { l.integrity = NS.SRI[href]; l.crossOrigin = 'anonymous'; }
+    l.href = href; document.head.appendChild(l);
   };
   NS.webgl = function () {
     try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (x) { return false; }
@@ -33,37 +46,53 @@
     if ((m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/))) return { type: 'youtube', id: m[1], embed: 'https://www.youtube-nocookie.com/embed/' + m[1] + '?rel=0' };
     if ((m = url.match(/vimeo\.com\/(?:video\/)?(\d+)/))) return { type: 'vimeo', id: m[1], embed: 'https://player.vimeo.com/video/' + m[1] };
     if ((m = url.match(/matterport\.com\/show\/?\?m=([\w]+)/))) return { type: 'matterport', id: m[1], embed: 'https://my.matterport.com/show/?m=' + m[1] + '&play=1' };
-    if (/kuula\.co\//.test(url)) return { type: 'kuula', embed: url.replace('/post/', '/share/') };
+    if (/^https?:\/\/(www\.)?kuula\.co\//i.test(url)) return { type: 'kuula', embed: url.replace('/post/', '/share/') };
     if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url) || /\/_\/api\/m\//.test(url) || url.indexOf('blob:') === 0 || url.indexOf('data:video') === 0) return { type: 'file', src: url };
     return { type: 'iframe', embed: url, src: url };
   };
 
   /* ------------------------------------------------------------------ modal + lightbox */
-  NS.Modal = function (html) {
-    var wrap = document.createElement('div');
+  /* A dialog over the page. The keyboard moves into it and stays there (Tab goes round inside), Escape closes it,
+     and focus returns to the button that opened it. label = what a screen reader calls the dialog. */
+  NS.Modal = function (html, label) {
+    var wrap = document.createElement('div'), opener = document.activeElement;
     wrap.className = 'ns-modal';
-    wrap.innerHTML = '<div class="ns-modal-box" role="dialog" aria-modal="true"><button class="ns-x" data-x aria-label="' + e(NS.t('Close')) + '">' + ic('x') + '</button>' + html + '</div>';
+    wrap.innerHTML = '<div class="ns-modal-box" role="dialog" aria-modal="true" tabindex="-1"' + (label ? ' aria-label="' + e(label) + '"' : '') + '><button class="ns-x" data-x aria-label="' + e(NS.t('Close')) + '">' + ic('x') + '</button>' + html + '</div>';
     (document.querySelector('.ns') || document.body).appendChild(wrap);
     var api = { el: wrap, onclose: null, close: close };
-    function key(ev) { if (ev.key === 'Escape') close(); }
+    function stops() {
+      return Array.prototype.filter.call(wrap.querySelectorAll('a[href], button, input, select, textarea, iframe, video[controls], [tabindex]:not([tabindex="-1"])'),
+        function (x) { return !x.disabled && !x.hidden && x.offsetParent !== null; });
+    }
+    function key(ev) {
+      if (ev.key === 'Escape') { close(); return; }
+      if (ev.key !== 'Tab') return;
+      var list = stops(), first = list[0], last = list[list.length - 1], at = document.activeElement;
+      if (!first) { ev.preventDefault(); return; }
+      if (!wrap.contains(at)) { ev.preventDefault(); first.focus(); }
+      else if (ev.shiftKey && (at === first || at === wrap.firstChild)) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && at === last) { ev.preventDefault(); first.focus(); }
+    }
     function close() {
       if (!wrap.parentNode) return;
       Array.prototype.forEach.call(wrap.querySelectorAll('video'), function (v) { v.pause(); });
       wrap.remove(); document.removeEventListener('keydown', key);
+      if (opener && opener.focus && document.contains(opener)) { try { opener.focus({ preventScroll: true }); } catch (x) {} }
       if (api.onclose) api.onclose();
     }
     wrap.addEventListener('click', function (ev) { if (ev.target === wrap || ev.target.closest('[data-x]')) close(); });
     document.addEventListener('keydown', key);
+    try { wrap.firstChild.focus({ preventScroll: true }); } catch (x) {}
     return api;
   };
   NS.Lightbox = function (items, start) {
     if (!items.length) return null;
     var i = start || 0;
     var m = NS.Modal('<div class="ns-lb"><img alt=""><p class="ns-lb-cap"></p><button class="ns-lb-btn prev" data-lb-go="-1" aria-label="' + e(NS.t('Previous')) + '">' + ic('left') +
-      '</button><button class="ns-lb-btn next" data-lb-go="1" aria-label="' + e(NS.t('Next')) + '">' + ic('right') + '</button><span class="ns-lb-n"></span></div>');
+      '</button><button class="ns-lb-btn next" data-lb-go="1" aria-label="' + e(NS.t('Next')) + '">' + ic('right') + '</button><span class="ns-lb-n" aria-live="polite"></span></div>', NS.t('Gallery'));
     m.el.classList.add('dark');
     var img = m.el.querySelector('img'), cap = m.el.querySelector('.ns-lb-cap'), n = m.el.querySelector('.ns-lb-n');
-    function show() { var it = items[(i + items.length) % items.length]; img.src = it.src; cap.textContent = it.caption || ''; n.textContent = ((i + items.length) % items.length + 1) + ' / ' + items.length; }
+    function show() { i = (i % items.length + items.length) % items.length; var it = items[i]; img.src = it.src; img.alt = it.caption || ''; cap.textContent = it.caption || ''; n.textContent = ((i + items.length) % items.length + 1) + ' / ' + items.length; }
     m.el.addEventListener('click', function (ev) { var b = ev.target.closest('[data-lb-go]'); if (b) { i += +b.getAttribute('data-lb-go'); show(); } });
     function key(ev) { if (ev.key === 'ArrowRight') { i++; show(); } if (ev.key === 'ArrowLeft') { i--; show(); } }
     document.addEventListener('keydown', key);
@@ -82,7 +111,7 @@
     function idx() { return Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); }
     function onScroll() { if (label) label.textContent = (idx() + 1) + ' / ' + count; }
     el.addEventListener('scroll', onScroll, { passive: true });
-    var api = { step: function (d) { var k = (idx() + d + count) % count; el.scrollTo({ left: k * el.clientWidth, behavior: 'smooth' }); }, destroy: function () { el.removeEventListener('scroll', onScroll); } };
+    var api = { el: el, step: function (d) { var k = (idx() + d + count) % count; el.scrollTo({ left: k * el.clientWidth, behavior: NS.calm() ? 'auto' : 'smooth' }); }, destroy: function () { el.removeEventListener('scroll', onScroll); } };
     el._car = api;
     return api;
   };
@@ -91,18 +120,27 @@
   NS.Film = function (el, items) {
     var i = 0, timer = null, alive = true;
     el.innerHTML = items.map(function (it, k) {
-      return '<div class="ns-film-f' + (k === 0 ? ' on' : '') + '" style="background-image:url(&quot;' + e(it.src) + '&quot;)"></div>';
+      return '<div class="ns-film-f' + (k === 0 ? ' on' : '') + '"></div>';
     }).join('') + '<div class="ns-film-bar"><i></i></div>';
     var frames = el.querySelectorAll('.ns-film-f');
+    // Only the first photo loads with the page; each next one loads while the one before it is on screen.
+    function load(k) {
+      var f = frames[k];
+      if (f && !f.style.backgroundImage) f.style.backgroundImage = 'url("' + String(items[k].src).replace(/["\\\n\r]/g, encodeURIComponent) + '")';
+    }
+    load(0);
+    var warm = setTimeout(function () { load(1); }, 2500);
     frames.forEach(function (f, k) { var o = ['50% 40%', '30% 60%', '70% 50%', '40% 30%', '60% 70%'][k % 5]; f.style.transformOrigin = o; });
     function next() {
       if (!alive || frames.length < 2) return;
       frames[i].classList.remove('on');
       i = (i + 1) % frames.length;
+      load(i);
       frames[i].classList.remove('on'); void frames[i].offsetWidth; frames[i].classList.add('on');
+      load((i + 1) % frames.length);
     }
     timer = setInterval(next, 6000);
-    return { destroy: function () { alive = false; clearInterval(timer); } };
+    return { el: el, destroy: function () { alive = false; clearInterval(timer); clearTimeout(warm); } };
   };
 
   /* ------------------------------------------------------------------ 360° panorama viewer (WebGL, equirectangular) */
@@ -118,12 +156,12 @@
     canvas.className = 'ns-pano-c';
     el.insertBefore(canvas, el.firstChild);
     var gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: false });
-    var state = { yaw: 0, pitch: 0, fov: 1.35, auto: true, alive: true, ready: false };
+    var state = { yaw: 0, pitch: 0, fov: 1.35, auto: !NS.calm(), alive: true, ready: false };
     if (!gl) {
       el.classList.add('flat');
       el.insertAdjacentHTML('afterbegin', '<div class="ns-pano-flat"><img src="' + e(src) + '" alt="360-degree photo"></div>');
       canvas.remove();
-      return { destroy: function () {} };
+      return { el: el, destroy: function () {} };
     }
     function sh(type, code) { var s = gl.createShader(type); gl.shaderSource(s, code); gl.compileShader(s); return s; }
     var prog = gl.createProgram();
@@ -173,14 +211,19 @@
       state.pitch = Math.max(-1.45, Math.min(1.45, drag.pitch + (ev.clientY - drag.y) * k));
     }
     function up() { drag = null; }
-    function wheel(ev) { ev.preventDefault(); state.fov = Math.max(0.6, Math.min(1.9, state.fov + ev.deltaY * 0.0012)); }
+    // In the page a swipe up or down still scrolls the page (only sideways drags turn the view) and the wheel zooms
+    // with Ctrl held; full screen and the room dialog take every gesture.
+    function immersive() { return el.classList.contains('tall') || document.fullscreenElement === el; }
+    function touch() { el.style.touchAction = immersive() ? 'none' : 'pan-y'; }
+    function wheel(ev) { if (!ev.ctrlKey && !immersive()) return; ev.preventDefault(); state.fov = Math.max(0.6, Math.min(1.9, state.fov + ev.deltaY * 0.0012)); }
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', wheel, { passive: false });
-    el.style.touchAction = 'none';
+    touch();
+    document.addEventListener('fullscreenchange', touch);
     return {
-      state: state,
+      el: el, state: state,
       destroy: function () {
-        state.alive = false; cancelAnimationFrame(raf);
+        state.alive = false; cancelAnimationFrame(raf); document.removeEventListener('fullscreenchange', touch);
         var lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
       }
     };
@@ -211,13 +254,14 @@
     return el;
   }
   function popupHtml(p) {
-    return '<div class="ns-pop">' + (p.wiki && p.wiki.thumb ? '<img src="' + e(p.wiki.thumb) + '" alt="">' : '') + '<b>' + e(p.name) + '</b><span>' + e(NS.CATS[p.cat].label) + ' · ' + e(NS.fmtWalk(p.walk)) + '</span>' +
-      (p.note ? '<em>' + e(p.note) + '</em>' : '') + '<a href="' + e(NS.mapsLink(p)) + '" target="_blank" rel="noopener">' + e(NS.t('Open in Google Maps')) + '</a></div>';
+    return '<div class="ns-pop">' + (p.wiki && p.wiki.thumb ? '<img src="' + e(p.wiki.thumb) + '" alt="">' : '') + '<b>' + e(p.name) + '</b><span>' + e(NS.t(NS.CATS[p.cat].label)) + ' · ' + e(NS.fmtWalk(p.walk)) + '</span>' +
+      (p.note ? '<em>' + e(NS.tr(p.note)) + '</em>' : '') + '<a href="' + e(NS.mapsLink(p)) + '" target="_blank" rel="noopener">' + e(NS.t('Open in Google Maps')) + '</a></div>';
   }
 
   NS.Map = function (el, o) {
     var api = { kind: 'none' }, places = [], hotel = o.hotel, palette = o.palette;
     var map = null, markers = [], hotelMk = null, popup = null, orbit = null, flat = null, alive = true, flying = 0, wantRoute = null;
+    var touched = false, inView = true, watch = null;   // the slow turn stops for good once the guest touches the map, and pauses off screen
 
     function useFlat(reason) {
       if (!alive) return;
@@ -243,7 +287,7 @@
     api.focus = function (p) {
       if (flat) { flat.focus(p); return; }
       if (!map) return;
-      stopOrbit();
+      touched = true; stopOrbit();
       map.flyTo({ center: [p.lng, p.lat], zoom: 16.6, pitch: 60, bearing: bearing({ lat: hotel.lat, lng: hotel.lng }, p), duration: 1600 });
       if (popup) popup.remove();
       popup = new window.maplibregl.Popup({ offset: 18, closeButton: true, maxWidth: '260px' }).setLngLat([p.lng, p.lat]).setHTML(popupHtml(p)).addTo(map);
@@ -264,7 +308,7 @@
         }
         return;
       }
-      stopOrbit();
+      touched = true; stopOrbit();
       var run = ++flying, k = 0;
       function step() {
         if (run !== flying || !alive) return;
@@ -278,11 +322,12 @@
       }
       step();
     };
-    api.destroy = function () { alive = false; stopOrbit(); if (map) map.remove(); if (flat) flat.destroy(); };
+    api.destroy = function () { alive = false; stopOrbit(); if (watch) watch.disconnect(); if (map) map.remove(); if (flat) flat.destroy(); };
 
     function stopOrbit() { if (orbit) { cancelAnimationFrame(orbit); orbit = null; } }
     function startOrbit() {
       stopOrbit();
+      if (touched || !inView || NS.calm()) return;
       var t0 = 0;
       function spin(t) {
         if (!alive || !map) return;
@@ -354,7 +399,14 @@
         if (wantRoute) { api.showRoute(wantRoute[0], wantRoute[1]); wantRoute = null; }
         else startOrbit();
       });
-      ['mousedown', 'touchstart', 'wheel'].forEach(function (evn) { el.addEventListener(evn, stopOrbit, { passive: true }); });
+      ['mousedown', 'touchstart', 'wheel', 'keydown'].forEach(function (evn) { el.addEventListener(evn, function () { touched = true; stopOrbit(); }, { passive: true }); });
+      if ('IntersectionObserver' in window) {
+        watch = new IntersectionObserver(function (ents) {
+          inView = ents[ents.length - 1].isIntersecting;
+          if (!inView) stopOrbit(); else if (map && map.loaded() && !orbit && !flying) startOrbit();
+        });
+        watch.observe(el);
+      }
     }
     if (o.noMap || !NS.webgl()) { useFlat(o.noMap ? 'off' : 'no webgl'); return api; }
     var lib = (o.lib && o.lib.maplibre) || NS.LIB.maplibre, css = (o.lib && o.lib.maplibreCss) || NS.LIB.maplibreCss;

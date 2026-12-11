@@ -1,4 +1,5 @@
 import json
+import time
 
 from anvil import *
 import anvil.js
@@ -6,7 +7,7 @@ import anvil.server
 from anvil.js import window
 
 from ._anvil_designer import EditTemplate
-from ... import ns, router, state
+from ... import ns, router, session_guard, state
 
 # (id, label, icon): the same tabs as ns-editor.js TABS; "publish" is Components/PublishPanel, the others NSEd panels
 TABS = [('start', 'Overview', 'grid'), ('basics', 'Hotel', 'home'), ('look', 'Look', 'sparkle'), ('texts', 'Texts', 'edit'), ('rooms', 'Rooms', 'bed'), ('media', 'Media', 'image'), ('area', 'Area', 'map'), ('guests', 'Guests', 'users'), ('booking', 'Booking', 'calendar'), ('langs', 'Languages', 'lang'), ('publish', 'Publish', 'globe')]
@@ -17,6 +18,8 @@ SECTION_TAB = {"hero": "look", "personas": "guests", "story": "texts", "highligh
 TAB_SECTION = {"look": "hero", "texts": "story", "rooms": "rooms", "media": "gallery", "area": "neighborhood",
                "guests": "stay", "booking": "booking", "basics": "contact"}
 DEVICES = ["desktop", "tablet", "phone"]
+STASH = "ns.unsaved."      # + site id: the draft kept in this browser when a save couldn't reach the server
+STASH_HOURS = 48
 
 
 def _loose(x):
@@ -35,7 +38,10 @@ class Edit(EditTemplate):
 
     The ten field tabs are the NSEd engine (theme/assets/ns-editor.js via Components/EditorPanel): every field is bound
     to a path in the site JSON, so this page only hears "changed" and autosaves (save_site with a version number, so two
-    tabs can't overwrite each other silently). The Publish tab is Components/PublishPanel. Clicking "Edit" on a section of
+    tabs can't overwrite each other silently). Saving counts edits (_seq / _saved_seq): "Saved" only shows when every
+    edit so far reached the server, and leaving, closing the tab and publishing all wait for that. A conflict offers
+    both ways out (keep mine / load the other); an expired session keeps the draft in this browser and offers it back
+    after the reload. The Publish tab is Components/PublishPanel. Clicking "Edit" on a section of
     the preview (Components/SitePreview) opens the matching tab. Leaving the page saves what's left (leave())."""
 
     def __init__(self, args=(), **properties):
@@ -55,6 +61,9 @@ class Edit(EditTemplate):
         self.saving = False
         self.again = False
         self._timer = None
+        self._seq = 0          # edits made so far
+        self._saved_seq = 0    # ... and how many of them the server has
+        self._force = False    # the owner chose "Keep my version" after a conflict
         self._unload = anvil.js.report_exceptions(self._before_unload)
         self.missing.visible = False
         r = _loose(anvil.server.call("get_site", self.site_id) if self.site_id else {"ok": False, "error": "No site was chosen."})
@@ -67,6 +76,9 @@ class Edit(EditTemplate):
         data = site.pop("data", None) or {}
         self.site = site
         self.version = site.get("version") or 1
+        kept = self._stashed()
+        if kept is not None:
+            data = kept
         self.tabs_panel.add_event_handler("x-tab", self._tab_event)
         self.ed = self.fields.start(json.dumps(data), json.dumps(site), {
             "changed": self._changed, "tab": self.go_tab, "persona": self.set_persona,
@@ -76,6 +88,9 @@ class Edit(EditTemplate):
         self._draw_dev()
         self._draw_top()
         self.go_tab(self.tab, scroll=False)
+        if kept is not None:
+            self._force = True  # the owner asked for these changes back: they win over what the server has
+            self._changed("{}")
 
     @handle("", "show")
     def form_show(self, **event_args):
@@ -93,11 +108,10 @@ class Edit(EditTemplate):
             self._timer = None
         if self.ed is None:
             return
-        if self.save_state != "saved":
-            try:
-                anvil.server.call_s("save_site", self.site_id, json.loads(self.ed.dataJson()), self.version)
-            except Exception:
-                pass
+        if self.dirty() or self.saving:
+            if not self.save(wait=True, quiet=True):
+                self._stash()
+                state.toast("Your last changes to %s couldn't be saved. Open the site again to get them back." % (self.title.text or "the site"), "error")
         if self.pv is not None:
             self.pv.destroy()
             self.pv = None
@@ -105,9 +119,49 @@ class Edit(EditTemplate):
         self.ed = _loose(None)
 
     def _before_unload(self, event):
-        if self.save_state != "saved":
+        if self.dirty() or self.saving:
+            self._stash()  # if they leave anyway, the draft waits in this browser
             event.preventDefault()
             event.returnValue = ""
+
+    def dirty(self):
+        """True while something typed here hasn't reached the server yet."""
+        return self._seq != self._saved_seq
+
+    # ---------------------------------------------------------------- a draft kept in this browser
+    def _stash(self):
+        try:
+            window.localStorage.setItem(STASH + str(self.site_id), json.dumps({"at": float(window.Date.now()), "data": self.ed.dataJson()}))
+        except Exception:
+            pass
+
+    def _unstash(self):
+        try:
+            window.localStorage.removeItem(STASH + str(self.site_id))
+        except Exception:
+            pass
+
+    def _stashed(self):
+        """The draft this browser kept when a save failed (None when there is none, or the owner doesn't want it)."""
+        try:
+            raw = window.localStorage.getItem(STASH + str(self.site_id))
+            kept = json.loads(str(raw)) if raw else None
+        except Exception:
+            kept = None
+        if not kept:
+            return None
+        self._unstash()
+        try:
+            data = json.loads(kept["data"])
+            fresh = float(window.Date.now()) - float(kept["at"]) < STASH_HOURS * 3600000
+        except Exception:
+            return None
+        if not fresh or not isinstance(data, dict):
+            return None
+        if ns.ask("Bring back your unsaved changes?", "Last time, your latest changes to this site couldn't be saved. "
+                  "They are still in this browser.", "Bring them back"):
+            return data
+        return None
 
     # ---------------------------------------------------------------- top bar
     def _draw_top(self):
@@ -216,6 +270,7 @@ class Edit(EditTemplate):
     # ---------------------------------------------------------------- saving
     def _changed(self, opts_json):
         o = json.loads(opts_json or "{}")
+        self._seq += 1
         self.set_save_state("busy", "Unsaved changes")
         if self._timer:
             window.clearTimeout(self._timer)
@@ -227,40 +282,80 @@ class Edit(EditTemplate):
         self._timer = None
         self.save()
 
-    def save(self):
-        """Save the draft now. True when it's saved (or another save is already running)."""
+    def save(self, wait=False, quiet=False):
+        """Save the draft now. True only when everything typed so far is on the server. While another save is running:
+        wait=False asks for one more round and returns False; wait=True waits for it (leaving, publishing, exporting).
+        quiet=True (leaving the page) shows no dialog and schedules no retry."""
         if self.ed is None:
             return False
         if self.saving:
             self.again = True
-            return True
+            if not wait:
+                return False
+            for _ in range(600):  # up to a minute; the running save does the extra round itself
+                if not self.saving:
+                    break
+                time.sleep(0.1)
+            return not self.saving and not self.dirty()
+        if self._timer:
+            window.clearTimeout(self._timer)
+            self._timer = None
         self.saving = True
         self.set_save_state("busy")
         ok = False
+        seq = self._seq
         try:
-            r = anvil.server.call_s("save_site", self.site_id, json.loads(self.ed.dataJson()), self.version)
+            r = anvil.server.call_s("save_site", self.site_id, json.loads(self.ed.dataJson()), None if self._force else self.version)
             if r.get("ok"):
                 self.version = r["version"]
+                self._force = False
+                self._saved_seq = seq
                 self.site["unpublished_changes"] = r.get("unpublished_changes")
-                self.set_save_state("saved")
+                self._unstash()
+                if self._seq == seq:
+                    self.set_save_state("saved")
+                    ok = True
+                else:  # typed while the save was on its way: not "Saved" yet
+                    self.set_save_state("busy", "Unsaved changes")
+                    self.again = True
                 self._draw_top()
-                ok = True
             elif r.get("conflict"):
                 self.set_save_state("err", "Changed elsewhere")
-                if ns.ask("This site changed somewhere else", "It was saved in another tab or by another person. Reload to get "
-                          "the latest version (your last few changes here will be lost).", "Reload"):
-                    self.save_state = "saved"
-                    window.location.reload()
-            else:
+                if not quiet:
+                    self._conflict()
+            elif not quiet:
                 self._retry(r.get("error") or "")
         except Exception as e:
-            self._retry(str(e))
+            if session_guard.is_expired(e):
+                self._stash()  # the page reloads to sign in again; the draft is offered back afterwards
+                self.saving = False
+                session_guard.reload_page()
+                return False
+            if not quiet:
+                self._retry(str(e))
         finally:
             self.saving = False
         if self.again:
             self.again = False
-            return self.save()
+            return self.save(quiet=quiet)
         return ok
+
+    def _conflict(self):
+        """The site was saved somewhere else since this page loaded it (another tab, another person, or "Add to FAQ"
+        in the Questions inbox). Both ways out are offered; closing the dialog leaves things as they are."""
+        choice = alert("It was saved in another tab or by someone else while you were working here. Keep the version on this "
+                       "screen (the other changes are replaced), or load the other one (your last few changes here are lost).",
+                       title="This site changed somewhere else", role="app-dialog", dismissible=True,
+                       buttons=[("Load the other version", "theirs"), ("Keep my version", "mine")])
+        if choice == "mine":
+            self._force = True
+            self.again = True
+        elif choice == "theirs":
+            self._saved_seq = self._seq
+            self.again = False  # nothing more is sent from this copy
+            self._unstash()
+            window.removeEventListener("beforeunload", self._unload)
+            window.location.reload()
 
     def _retry(self, why):
         self.set_save_state("err")
@@ -277,6 +372,10 @@ class Edit(EditTemplate):
 
     def mark_saved(self):
         self.save_state = "saved"
+        self._saved_seq = self._seq
+        if self._timer:
+            window.clearTimeout(self._timer)
+            self._timer = None
 
     # ---------------------------------------------------------------- the photo library (a dialog)
     def _library(self, kind, multi, refs_json):

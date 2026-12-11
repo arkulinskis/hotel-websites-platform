@@ -139,7 +139,41 @@ class QuestionRow(QuestionRowTemplate):
         url = "mailto:%s?subject=%s&body=%s" % (q.get("email") or "", window.encodeURIComponent(subject), window.encodeURIComponent(body))
         window.location.href = url
         if (q.get("status") or "new") == "new":
-            self._status("answered", quiet=True)
+            self._ask_when_back()
+
+    def _ask_when_back(self):
+        """The mail app is opening (or isn't: no mail app set up on this device). The question used to be marked
+        answered at once, so a reply that was never sent still left the inbox looking done. Now it is marked when the
+        owner comes back from the mail app and says the reply went out; if the page never lost focus, nothing changes."""
+        st = {"left": False, "done": False}
+
+        def back():
+            if st["done"] or not st["left"]:
+                return
+            st["done"] = True
+            if ns.ask("Did you send your reply?", "Yes: the question moves out of New. Not yet: it stays where it is.", "Yes, mark answered"):
+                self._status("answered", quiet=True)
+
+        def on_blur(e):
+            st["left"] = True
+
+        def on_focus(e):
+            back()
+
+        def on_visible(e):
+            if window.document.hidden:
+                st["left"] = True
+            else:
+                back()
+
+        def give_up():
+            if not st["left"]:
+                st["done"] = True  # no mail app opened within a few seconds: later tab switches mean nothing
+
+        window.addEventListener("blur", on_blur)
+        window.addEventListener("focus", on_focus)
+        window.document.addEventListener("visibilitychange", on_visible)
+        window.setTimeout(give_up, 5000)
 
     @handle("faq_button", "click")
     def faq_button_click(self, **event_args):

@@ -22,6 +22,30 @@
     if (ref.indexOf('a:') === 0) return (m.a || '') + ref.slice(2);
     return ref;
   };
+  /* A web address the owner typed, made safe to use as a link or an embedded frame. Browsers ignore tabs and line
+     breaks inside an address ("java<tab>script:"), so those go first; then only http(s) passes (plus mailto, tel and
+     #places-on-this-page for links). "www.hotel.com", "info@hotel.com" and "+371 2000 0000" get the missing start. */
+  NS.safeUrl = function (u, frame) {
+    u = String(u == null ? '' : u).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (!u) return '';
+    var scheme = (u.match(/^([a-z][a-z0-9+.\-]*):/i) || [])[1];
+    if (scheme) {
+      scheme = scheme.toLowerCase();
+      if (scheme === 'http' || scheme === 'https') return u;
+      return !frame && (scheme === 'mailto' || scheme === 'tel') ? u : '';
+    }
+    if (u.indexOf('//') === 0) return 'https:' + u;
+    if (!frame && u.charAt(0) === '#') return u;
+    if (!frame && /^[^@\s\/]+@[^@\s\/]+\.[a-z]{2,}$/i.test(u)) return 'mailto:' + u;
+    if (!frame && /^\+?[\d\s().\-]{6,}$/.test(u)) return 'tel:' + u.replace(/[^\d+]/g, '');
+    if (/^[\w\-]+(\.[\w\-]+)+([\/?#]\S*)?$/.test(u)) return 'https://' + u;
+    return '';
+  };
+  function frameHtml(url, title, allow) {
+    url = NS.safeUrl(url, true);
+    if (!url) return '<p class="ns-empty">' + e(T('This link could not be opened.')) + '</p>';
+    return '<iframe src="' + e(url) + '" allow="' + allow + '" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="' + e(title) + '"></iframe>';
+  }
   NS.rich = function (text) {
     var s = e(text || '').replace(/\r/g, '');
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>')
@@ -32,6 +56,22 @@
     return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.name + (city ? ', ' + city : '') ) ;
   };
   NS.directions = function (lat, lng) { return 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng; };
+  /* Colour helpers for readable accent text (WCAG contrast): #rrggbb in, #rrggbb out. */
+  function rgb(hex) { var n = parseInt(String(hex).replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function lum(hex) {
+    var c = rgb(hex).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  NS.contrast = function (a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  /* `color` moved towards `toward` just far enough to reach `min`:1 on every background in `on`. */
+  NS.readable = function (color, toward, on, min) {
+    var a = rgb(color), b = rgb(toward), out = color;
+    for (var t = 0; t <= 1.0001; t += 0.05) {
+      out = '#' + a.map(function (v, i) { return ('0' + Math.round(v + (b[i] - v) * t).toString(16)).slice(-2); }).join('');
+      if (on.every(function (bg) { return NS.contrast(out, bg) >= (min || 4.5); })) break;
+    }
+    return out;
+  };
   function stars(n) { n = +n || 0; var s = ''; for (var i = 0; i < n; i++) s += '★'; return s; }
   function initials(name) {
     var w = String(name || 'H').replace(/^(hotel|boutique|the|villa|pension|guesthouse|hostel)\s+/ig, '').trim().split(/\s+/);
@@ -97,13 +137,13 @@
     }
     function mediaSrc(ref) { return NS.src(ref, opts); }
     function primaryChannel() {
-      var ch = (NS.get(data, 'booking.channels', []) || []).filter(function (c) { return c.url; });
+      var ch = (NS.get(data, 'booking.channels', []) || []).filter(function (c) { return c && NS.safeUrl(c.url); });
       return ch[0] || null;
     }
     function bookBtn(cls, label) {
       var c = primaryChannel();
       if (!c) return '<a class="ns-btn ' + (cls || '') + '" href="#ns-booking">' + e(T(label || 'Check availability')) + '</a>';
-      return '<a class="ns-btn ' + (cls || '') + '" href="' + e(c.url) + '" target="_blank" rel="noopener">' + e(T(label || 'Check availability')) + ic('arrow') + '</a>';
+      return '<a class="ns-btn ' + (cls || '') + '" href="' + e(NS.safeUrl(c.url)) + '" target="_blank" rel="noopener">' + e(T(label || 'Check availability')) + ic('arrow') + '</a>';
     }
     function head(id, eyebrow, title, lead) {
       return '<header class="ns-head">' + (eyebrow ? '<div class="ns-eyebrow">' + e(TR(eyebrow)) + '</div>' : '') +
@@ -125,10 +165,10 @@
       hero: function () {
         var h = data.hotel || {}, hero = data.hero || {}, p = persona();
         var kind = hero.kind || 'photo', media = '';
-        if (kind === 'video' && hero.video) {
+        if (kind === 'video' && hero.video && !(NS.calm() && hero.image && NS.videoInfo(mediaSrc(hero.video)).type !== 'file')) {
           var vi = NS.videoInfo(mediaSrc(hero.video));
           media = vi.type === 'youtube' ? '<iframe class="ns-hero-yt" src="https://www.youtube-nocookie.com/embed/' + e(vi.id) + '?autoplay=1&mute=1&loop=1&controls=0&playsinline=1&playlist=' + e(vi.id) + '" allow="autoplay" title="' + e(T('Hotel video')) + '" tabindex="-1"></iframe>'
-            : '<video class="ns-hero-media" src="' + e(vi.src) + (hero.start ? '#t=' + (+hero.start) : '') + '" autoplay muted loop playsinline' + (hero.image ? ' poster="' + e(mediaSrc(hero.image)) + '"' : '') + ' data-start="' + (+hero.start || 0) + '" data-end="' + (+hero.end || 0) + '"></video>';
+            : '<video class="ns-hero-media" src="' + e(vi.src) + (hero.start ? '#t=' + (+hero.start) : '') + '"' + (NS.calm() ? ' preload="none"' : ' autoplay') + ' muted loop playsinline' + (hero.image ? ' poster="' + e(mediaSrc(hero.image)) + '"' : '') + ' data-start="' + (+hero.start || 0) + '" data-end="' + (+hero.end || 0) + '"></video>';
         } else if (kind === 'film') {
           media = '<div class="ns-film" data-film></div>';
         } else if (hero.image) {
@@ -153,11 +193,11 @@
         var list = NS.enabledPersonas(data), cur = S.persona;
         var title = NS.get(data, 'personas.title', '') || 'Who is coming?';
         return head('personas', 'Made for you', title, '<p>' + e(TR(NS.get(data, 'personas.lead', '')) || T('Pick the traveller you are. The whole page rearranges itself: rooms, places, and a stay planned hour by hour.')) + '</p>') +
-          '<div class="ns-pers" role="listbox" aria-label="' + e(T('Choose your kind of trip')) + '">' +
-          '<button class="ns-per all' + (cur ? '' : ' on') + '" data-persona="" role="option" aria-selected="' + !cur + '"><span class="ns-per-ic">' + ic('sparkle') + '</span><b>' + e(T('Everyone')) + '</b><small>' + e(T('Show me everything')) + '</small></button>' +
+          '<div class="ns-pers" role="group" aria-label="' + e(T('Choose your kind of trip')) + '">' +
+          '<button class="ns-per all' + (cur ? '' : ' on') + '" type="button" data-persona="" aria-pressed="' + !cur + '"><span class="ns-per-ic">' + ic('sparkle') + '</span><b>' + e(T('Everyone')) + '</b><small>' + e(T('Show me everything')) + '</small></button>' +
           list.map(function (p) {
             var on = cur === p.id;
-            return '<button class="ns-per' + (on ? ' on' : '') + '" data-persona="' + p.id + '" role="option" aria-selected="' + on + '"><span class="ns-per-ic">' + ic(p.icon) + '</span><b>' + e(T(p.name)) + '</b><small>' + e(T(p.line)) + '</small></button>';
+            return '<button class="ns-per' + (on ? ' on' : '') + '" type="button" data-persona="' + p.id + '" aria-pressed="' + on + '"><span class="ns-per-ic">' + ic(p.icon) + '</span><b>' + e(T(p.name)) + '</b><small>' + e(T(p.line)) + '</small></button>';
           }).join('') + '</div>' +
           (cur ? '<p class="ns-per-now">' + ic('check') + TH('Showing the site for {who}.', { who: '<b>' + e(T(persona().name)) + '</b>' }) + ' <a href="#ns-stay">' + e(T('See your stay')) + '</a> · <button data-persona="">' + e(T('Show everything')) + '</button></p>' : '');
       },
@@ -192,16 +232,17 @@
 
       rooms: function () {
         var p = persona(), picks = p ? NS.roomsFor(data, p) : [];
-        var rooms = (data.rooms || []).filter(function (r) { return r && r.name; });
+        var rooms = (data.rooms || []).filter(function (r) { return r && r.name; }), listed = rooms;
         if (p) rooms = rooms.slice().sort(function (a, b) { return (picks.indexOf(a.id) < 0) - (picks.indexOf(b.id) < 0); });
         if (!rooms.length) return head('rooms', 'Sleep well', 'Rooms', '') + '<p class="ns-empty">' + e(T('Rooms are coming soon.')) + '</p>';
         return head('rooms', 'Sleep well', 'Rooms', data.rooms_intro ? NS.rich(TR(data.rooms_intro)) : '') +
-          '<div class="ns-rooms">' + rooms.map(function (r, i) {
+          '<div class="ns-rooms">' + rooms.map(function (r, shown) {
+            var i = listed.indexOf(r);   // the room's place in the owner's list: the cards may be re-ordered for a guest profile
             var photos = (r.photos || []).filter(Boolean);
             var media = photos.length ? '<div class="ns-carousel" data-carousel>' + photos.map(function (ph, k) {
-              return '<img src="' + e(mediaSrc(ph)) + '" alt="' + e(T('{room} photo {n}', { room: TR(r.name), n: k + 1 })) + '" loading="lazy" data-lb="room-' + i + '" data-lb-i="' + k + '">';
+              return '<img src="' + e(mediaSrc(ph)) + '" alt="' + e(T('{room} photo {n}', { room: TR(r.name), n: k + 1 })) + '" loading="lazy" decoding="async" data-lb="room-' + i + '" data-lb-i="' + k + '">';
             }).join('') + '</div>' + (photos.length > 1 ? '<div class="ns-car-nav"><button data-car="-1" aria-label="' + e(T('Previous photo')) + '">' + ic('left') + '</button><span>1 / ' + photos.length + '</span><button data-car="1" aria-label="' + e(T('Next photo')) + '">' + ic('right') + '</button></div>' : '')
-              : roomArt(r, i) + '<span class="ns-soon">' + e(T('Photos coming soon')) + '</span>';
+              : roomArt(r, shown) + '<span class="ns-soon">' + e(T('Photos coming soon')) + '</span>';
             var fits = picks.indexOf(r.id) >= 0;
             var specs = [r.size ? ic('ruler') + e(r.size) + ' m²' : '', r.beds ? ic('bed') + e(TR(r.beds)) : '', r.guests ? ic('users') + e(T('Up to {n}', { n: r.guests })) : ''].filter(Boolean);
             var tools = [
@@ -228,7 +269,7 @@
         }).join('') + '</div>' : '';
         var body;
         if (it.kind === 'pano') body = '<div class="ns-pano" data-pano="' + e(mediaSrc(it.src)) + '"><div class="ns-pano-hint">' + ic('compass') + e(T('Drag to look around')) + '</div><button class="ns-pano-fs" data-fs aria-label="' + e(T('Full screen')) + '">' + ic('expand') + '</button></div>';
-        else if (it.kind === 'embed') body = '<div class="ns-embed"><iframe src="' + e(NS.videoInfo(it.embed).embed || it.embed) + '" allow="fullscreen; xr-spatial-tracking; autoplay" allowfullscreen loading="lazy" title="' + e(TR(it.title) || T('Virtual tour')) + '"></iframe></div>';
+        else if (it.kind === 'embed') body = '<div class="ns-embed">' + frameHtml(NS.videoInfo(it.embed).embed || it.embed, TR(it.title) || T('Virtual tour'), 'fullscreen; xr-spatial-tracking; autoplay') + '</div>';
         else {
           var stops = it.stops || [], k = Math.min(S.stop || 0, stops.length - 1), st = stops[k] || {};
           body = '<div class="ns-walk"><figure><img src="' + e(mediaSrc(st.src)) + '" alt="' + e(TR(st.caption || '')) + '"><figcaption><b>' + (k + 1) + ' / ' + stops.length + '</b> ' + e(TR(st.caption || '')) + '</figcaption></figure>' +
@@ -245,7 +286,7 @@
         var layout = g.layout || 'bento';
         return head('gallery', 'Gallery', g.title || 'A closer look', '') +
           '<div class="ns-gal ' + e(layout) + '">' + items.map(function (it, i) {
-            return '<figure class="g' + (i % 7) + '"><img src="' + e(mediaSrc(it.src)) + '" alt="' + e(TR(it.caption || '')) + '" loading="lazy" data-lb="gal" data-lb-i="' + i + '">' + (it.caption ? '<figcaption>' + e(TR(it.caption)) + '</figcaption>' : '') + '</figure>';
+            return '<figure class="g' + (i % 7) + '"><img src="' + e(mediaSrc(it.src)) + '" alt="' + e(TR(it.caption || '') || T('Photo {n}', { n: i + 1 })) + '" loading="lazy" decoding="async" data-lb="gal" data-lb-i="' + i + '" tabindex="0" role="button">' + (it.caption ? '<figcaption>' + e(TR(it.caption)) + '</figcaption>' : '') + '</figure>';
           }).join('') + '</div>';
       },
 
@@ -264,13 +305,13 @@
           '<div class="ns-stay-ctl">' +
             '<label><span>' + e(T('Travelling as')) + '</span><select data-stay-persona>' + list.concat(list.some(function (x) { return x.id === pid; }) ? [] : [p]).map(function (x) {
               return '<option value="' + x.id + '"' + (x.id === pid ? ' selected' : '') + '>' + e(T(x.name)) + '</option>'; }).join('') + '</select></label>' +
-            '<label><span>' + e(T('Nights')) + '</span><div class="ns-seg">' + [1, 2, 3, 4].map(function (n) { return '<button data-nights="' + n + '" class="' + (n === st.nights ? 'on' : '') + '">' + n + '</button>'; }).join('') + '</div></label>' +
+            '<label><span>' + e(T('Nights')) + '</span><div class="ns-seg">' + [1, 2, 3, 4].map(function (n) { return '<button type="button" data-nights="' + n + '" aria-pressed="' + (n === st.nights) + '" class="' + (n === st.nights ? 'on' : '') + '">' + n + '</button>'; }).join('') + '</div></label>' +
             '<label><span>' + e(T('Season')) + '</span><select data-season>' + Object.keys(NS.SEASONS).map(function (k) { return '<option value="' + k + '"' + (k === st.season ? ' selected' : '') + '>' + e(T(NS.SEASONS[k])) + '</option>'; }).join('') + '</select></label>' +
           '</div>' +
           '<div class="ns-stay-intro"><span class="ns-per-ic big">' + ic(p.icon) + '</span><div><h3>' + e(T(p.name)) + '</h3><p>' + e(st.intro) + '</p>' +
             '<div class="ns-tips">' + st.tips.map(function (t) { return '<span class="ns-tip' + (t.own ? ' own' : '') + '">' + ic(t.icon) + e(t.text) + '</span>'; }).join('') + '</div></div></div>' +
-          '<div class="ns-days" role="tablist">' + st.days.map(function (x, k) {
-            return '<button role="tab" aria-selected="' + (k === day) + '" class="' + (k === day ? 'on' : '') + '" data-day="' + k + '"><small>' + e(T('Day {n}', { n: k + 1 })) + '</small>' + e(x.title) + '</button>';
+          '<div class="ns-days" role="group" aria-label="' + e(T('Your stay')) + '">' + st.days.map(function (x, k) {
+            return '<button type="button" aria-pressed="' + (k === day) + '" class="' + (k === day ? 'on' : '') + '" data-day="' + k + '"><small>' + e(T('Day {n}', { n: k + 1 })) + '</small>' + e(x.title) + '</button>';
           }).join('') + '</div>' +
           '<ol class="ns-tl">' + d.slots.map(function (s, k) {
             var pl = s.place;
@@ -304,7 +345,7 @@
           }).join('') + '</div><div class="ns-pgs">' + (groups || '<p class="ns-empty">' + e(T('No places in this filter yet.')) + '</p>') + '</div></div></div>' +
           (landmarks.length ? '<div class="ns-lms">' + landmarks.map(function (x) {
             return '<article class="ns-lm"><img src="' + e(x.wiki.thumb) + '" alt="" loading="lazy"><div><span class="ns-lm-walk">' + ic('walk') + e(T('{n} min', { n: x.walk })) + '</span><h4>' + e(x.name) + '</h4><p>' + e(NS.firstSentence(x.wiki.extract, 150)) + '</p>' +
-              (x.wiki.url ? '<a href="' + e(x.wiki.url) + '" target="_blank" rel="noopener">' + e(T('Read more')) + '</a>' : '') + '</div></article>';
+              (NS.safeUrl(x.wiki.url) ? '<a href="' + e(NS.safeUrl(x.wiki.url)) + '" target="_blank" rel="noopener">' + e(T('Read more')) + '</a>' : '') + '</div></article>';
           }).join('') + '</div>' : '') +
           (n.credit ? '<p class="ns-small">' + e(n.credit) + '</p>' : '');
       },
@@ -315,7 +356,7 @@
         var cur = Math.min(S.vid || 0, vids.length - 1), v = vids[cur], vi = NS.videoInfo(mediaSrc(v.src));
         var player = vi.type === 'file'
           ? '<video src="' + e(vi.src) + (v.start ? '#t=' + (+v.start) : '') + '" controls playsinline preload="metadata"' + (v.poster ? ' poster="' + e(mediaSrc(v.poster)) + '"' : '') + '></video>'
-          : '<iframe src="' + e(vi.embed) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="' + e(TR(v.title) || T('Video')) + '"></iframe>';
+          : frameHtml(vi.embed, TR(v.title) || T('Video'), 'autoplay; fullscreen; picture-in-picture');
         return head('film', 'Watch', 'See it for yourself', '') +
           '<div class="ns-film-main"><div class="ns-embed">' + player + '</div>' + (v.title || v.text ? '<div class="ns-film-cap"><h3>' + e(TR(v.title || '')) + '</h3><p>' + e(TR(v.text || '')) + (v.credit ? ' <small>' + e(v.credit) + '</small>' : '') + '</p></div>' : '') + '</div>' +
           (vids.length > 1 ? '<div class="ns-tabs">' + vids.map(function (x, k) { return '<button class="' + (k === cur ? 'on' : '') + '" data-vid="' + k + '">' + ic('play') + e(TR(x.title) || T('Video {n}', { n: k + 1 })) + '</button>'; }).join('') + '</div>' : '');
@@ -328,9 +369,9 @@
         return '<div class="ns-dine"><div class="ns-dine-text"><div class="ns-eyebrow">' + e(TR(d.eyebrow || 'Eat & drink')) + '</div><h2>' + e(sectionTitle('dining', d.title || d.name)) + '</h2>' +
           '<div class="ns-prose">' + NS.rich(TR(d.body || '')) + '</div>' +
           ((d.facts || []).length ? '<ul class="ns-facts">' + d.facts.map(function (f) { return '<li>' + ic(f.icon || 'clock') + '<span>' + e(TR(f.text)) + '</span></li>'; }).join('') + '</ul>' : '') +
-          '<div class="ns-row">' + (d.link ? '<a class="ns-btn primary" href="' + e(d.link) + '" target="_blank" rel="noopener">' + e(TR(d.link_label || 'See the menu')) + ic('arrow') + '</a>' : '') +
+          '<div class="ns-row">' + (NS.safeUrl(d.link) ? '<a class="ns-btn primary" href="' + e(NS.safeUrl(d.link)) + '" target="_blank" rel="noopener">' + e(TR(d.link_label || 'See the menu')) + ic('arrow') + '</a>' : '') +
           (d.phone ? '<a class="ns-btn" href="tel:' + e(String(d.phone).replace(/\s+/g, '')) + '">' + ic('phone') + e(T('Reserve a table')) + '</a>' : '') + '</div></div>' +
-          '<div class="ns-dine-pics n' + photos.length + '">' + photos.map(function (ph, k) { return '<img src="' + e(mediaSrc(ph)) + '" alt="" loading="lazy" data-lb="dine" data-lb-i="' + k + '">'; }).join('') + '</div></div>';
+          '<div class="ns-dine-pics n' + photos.length + '">' + photos.map(function (ph, k) { return '<img src="' + e(mediaSrc(ph)) + '" alt="' + e(T('{room} photo {n}', { room: TR(d.name || d.title || ''), n: k + 1 })) + '" loading="lazy" decoding="async" data-lb="dine" data-lb-i="' + k + '" tabindex="0" role="button">'; }).join('') + '</div></div>';
       },
 
       reviews: function () {
@@ -338,7 +379,7 @@
         if (!ratings.length && !reviews.length) return '';
         return head('reviews', 'Guests say', 'Loved by our guests', '') +
           (ratings.length ? '<div class="ns-scores">' + ratings.map(function (r) {
-            return '<a class="ns-score"' + (r.url ? ' href="' + e(r.url) + '" target="_blank" rel="noopener"' : '') + '><b>' + e(r.score) + '<small>/' + e(r.out_of || 10) + '</small></b><span>' + e(r.source) + '</span>' + (r.count ? '<em>' + e(T('{n} reviews', { n: r.count })) + '</em>' : '') + '</a>';
+            return '<a class="ns-score"' + (NS.safeUrl(r.url) ? ' href="' + e(NS.safeUrl(r.url)) + '" target="_blank" rel="noopener"' : '') + '><b>' + e(r.score) + '<small>/' + e(r.out_of || 10) + '</small></b><span>' + e(r.source) + '</span>' + (r.count ? '<em>' + e(T('{n} reviews', { n: r.count })) + '</em>' : '') + '</a>';
           }).join('') + '</div>' : '') +
           (reviews.length ? '<div class="ns-quotes">' + reviews.map(function (r) {
             return '<blockquote class="ns-quote">' + ic('quote') + '<p>' + e(r.quote) + '</p><footer><b>' + e(r.author || T('A guest')) + '</b>' + (r.source ? ' · ' + e(r.source) : '') + (r.date ? ' · ' + e(r.date) : '') + '</footer></blockquote>';
@@ -347,12 +388,16 @@
 
       booking: function () {
         var b = data.booking || {}, pay = b.payment || {}, h = data.hotel || {};
-        var ch = (b.channels || []).filter(function (c) { return c && (c.url || c.kind === 'phone' || c.kind === 'email'); });
-        var chBtns = ch.map(function (c, i) {
-          var meta = NS.CHANNELS[c.kind] || NS.CHANNELS.other, url = c.url;
-          if (c.kind === 'phone' && !url && h.phone) url = 'tel:' + String(h.phone).replace(/\s+/g, '');
-          if (c.kind === 'email' && !url && h.email) url = 'mailto:' + h.email;
-          return '<a class="ns-btn' + (i === 0 ? ' primary' : '') + '" href="' + e(url || '#') + '" target="_blank" rel="noopener">' + ic(meta.icon) + e(c.label ? TR(c.label) : T(meta.label)) + '</a>';
+        var ch = (b.channels || []).map(function (c) {
+          if (!c) return null;
+          var url = NS.safeUrl(c.url);
+          if (c.kind === 'phone' && !url && h.phone) url = NS.safeUrl('tel:' + String(h.phone).replace(/\s+/g, ''));
+          if (c.kind === 'email' && !url && h.email) url = NS.safeUrl('mailto:' + h.email);
+          return url ? { c: c, url: url } : null;   // a button with nowhere to go isn't drawn
+        }).filter(Boolean);
+        var chBtns = ch.map(function (x, i) {
+          var c = x.c, meta = NS.CHANNELS[c.kind] || NS.CHANNELS.other, web = /^https?:/i.test(x.url);
+          return '<a class="ns-btn' + (i === 0 ? ' primary' : '') + '" href="' + e(x.url) + '"' + (web ? ' target="_blank" rel="noopener"' : '') + '>' + ic(meta.icon) + e(c.label ? TR(c.label) : T(meta.label)) + '</a>';
         }).join('');
         var methods = (pay.methods || []).map(function (m) { return '<span class="ns-paym">' + ic(m === 'cash' ? 'euro' : 'card') + e(T(NS.PAYMENTS[m] || m)) + '</span>'; }).join('');
         var pol = (b.policies || []).filter(function (x) { return x && x.title; });
@@ -386,10 +431,14 @@
         return head('contact', 'Find us', 'Getting here', '') +
           '<div class="ns-contact"><div class="ns-card"><h3>' + e(h.name || '') + '</h3><ul class="ns-lines">' + lines + '</ul>' +
           (h.lat != null ? '<a class="ns-btn primary" href="' + e(NS.directions(h.lat, h.lng)) + '" target="_blank" rel="noopener">' + ic('route') + e(T('Directions')) + '</a>' : '') +
-          ((c.social || []).length ? '<div class="ns-social">' + c.social.map(function (s) { return '<a href="' + e(s.url) + '" target="_blank" rel="noopener">' + e(s.label) + '</a>'; }).join('') + '</div>' : '') + '</div>' +
+          ((c.social || []).length ? '<div class="ns-social">' + c.social.map(function (s) { return s && NS.safeUrl(s.url) ? '<a href="' + e(NS.safeUrl(s.url)) + '" target="_blank" rel="noopener">' + e(s.label || s.url) + '</a>' : ''; }).join('') + '</div>' : '') + '</div>' +
           (ways.length ? '<div class="ns-ways">' + ways.map(function (w) { return '<div class="ns-way">' + ic(w.icon || 'route') + '<div><h4>' + e(TR(w.title)) + '</h4><p>' + e(TR(w.text || '')) + '</p></div></div>'; }).join('') + '</div>' : '') + '</div>' + askForm();
       }
     };
+    /* The hidden field bots fill in (the server then drops the message). Its name and label mean nothing on purpose:
+       a field called "website" gets filled by browsers' and password managers' form fillers, and a real guest's
+       question would vanish with a thank-you on screen. */
+    var HONEYPOT = '<label class="ns-hp" aria-hidden="true">Leave this empty <input name="ns_hp" tabindex="-1" autocomplete="off"></label>';
     /* "Ask us a question": posts to opts.ask (GuestQuestions.py); the owner answers by email from their inbox. */
     function askForm() {
       if (!askOn()) return '';
@@ -399,7 +448,7 @@
         '<label><span>' + e(T('Your name')) + '</span><input name="name" autocomplete="name" maxlength="80"></label>' +
         '<label><span>' + e(T('Your email')) + '</span><input name="email" type="email" autocomplete="email" required maxlength="200"></label></div>' +
         '<label><span>' + e(T('Your question')) + '</span><textarea name="message" rows="4" required maxlength="2000"></textarea></label>' +
-        '<label class="ns-hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>' +
+        HONEYPOT +
         '<p class="ns-ask-msg" role="status" aria-live="polite"></p>' +
         '<div class="ns-ask-foot"><button class="ns-btn primary" type="submit">' + e(T('Send question')) + ic('arrow') + '</button>' +
         '<small>' + e(T('Your message goes only to {hotel}, who use your email to reply.', { hotel: hn })) + '</small></div></form></div>';
@@ -431,7 +480,7 @@
         '<label class="w2"><span>' + e(T('Your email')) + '</span><input name="email" type="email" autocomplete="email" maxlength="200" required></label>' +
         '<label class="w2"><span>' + e(T('Phone (optional)')) + '</span><input name="phone" type="tel" autocomplete="tel" maxlength="40"></label></div>' +
         '<label><span>' + e(T('Anything we should know? (optional)')) + '</span><textarea name="note" rows="3" maxlength="1500"></textarea></label>' +
-        '<label class="ns-hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>' +
+        HONEYPOT +
         '<p class="ns-ask-msg" role="status" aria-live="polite"></p>' +
         '<div class="ns-ask-foot"><button class="ns-btn primary" type="submit">' + e(T('Ask for a price')) + ic('arrow') + '</button>' +
         '<small>' + e(T('Not a booking yet: you decide once you have our offer.')) + ' ' + e(T('Your message goes only to {hotel}, who use your email to reply.', { hotel: hotelName() })) + '</small></div></form></div>';
@@ -515,7 +564,7 @@
       var pl = opts.platform || { name: 'ArviStay' };
       return '<footer class="ns-foot">' + NS.orn.divider() + '<div class="ns-foot-in"><div>' + NS.orn.monogram(h.name) + '<b>' + e(h.name || '') + '</b><p>' + e([h.address, h.phone].filter(Boolean).join(' · ')) + '</p></div>' +
         (credits.length ? '<details class="ns-credits"><summary>' + e(T('Photo and data credits')) + '</summary><ul>' + credits.map(function (c) {
-          return '<li>' + (c.url ? '<a href="' + e(c.url) + '" target="_blank" rel="noopener">' + e(c.text) + '</a>' : e(c.text)) + '</li>';
+          return '<li>' + (NS.safeUrl(c.url) ? '<a href="' + e(NS.safeUrl(c.url)) + '" target="_blank" rel="noopener">' + e(c.text) + '</a>' : e(c.text)) + '</li>';
         }).join('') + '</ul></details>' : '') +
         '<p class="ns-made">© ' + new Date().getFullYear() + ' ' + e(h.name || '') + ' · ' + TH('Website made with {platform}', { platform: pl.url ? '<a href="' + e(pl.url) + '" target="_blank" rel="noopener">' + e(pl.name) + '</a>' : e(pl.name) }) + '</p></div></footer>';
     }
@@ -525,6 +574,8 @@
       st.setProperty('--b', c.bg); st.setProperty('--s', c.surface); st.setProperty('--i', c.ink); st.setProperty('--m', c.muted);
       st.setProperty('--l', c.line); st.setProperty('--p', c.brand); st.setProperty('--pi', c.brandInk); st.setProperty('--a', c.accent);
       st.setProperty('--so', c.soft); st.setProperty('--d', c.deep);
+      st.setProperty('--at', NS.readable(c.accent, c.ink, [c.bg, c.surface]));   // accent for small text on the page
+      st.setProperty('--ad', NS.readable(c.accent, '#ffffff', [c.deep]));       // ... and on the dark bands
       st.setProperty('--fd', '"' + f.display + '", Georgia, serif'); st.setProperty('--fb', NS.bodyStack(t.fonts));
       root.setAttribute('data-orn', t.ornament || 'rich');
       root.setAttribute('data-dark', pal.dark ? '1' : '0');
@@ -569,17 +620,37 @@
       var tmp = document.createElement('div');
       tmp.innerHTML = sectionHtml(id);
       var fresh = tmp.firstChild;
+      // the widgets of the part being replaced (a 360° viewer keeps drawing otherwise), and where the keyboard was
+      S.widgets = S.widgets.filter(function (w) {
+        if (!w.el || !old.contains(w.el)) return true;
+        try { w.destroy && w.destroy(); } catch (x) {}
+        return false;
+      });
+      var key = focusKey(old);
       if (!fresh) { old.remove(); return; }
       old.parentNode.replaceChild(fresh, old);
       wireAll(fresh);
+      var again = key && fresh.querySelector(key);
+      if (again) { try { again.focus({ preventScroll: true }); } catch (x) {} }
+    }
+    /* A selector for the focused control inside `scope` (its first data- attribute, or its name), to find it again
+       after that part of the page is redrawn. */
+    function focusKey(scope) {
+      var a = document.activeElement;
+      if (!a || a === document.body || !scope.contains(a) || !a.attributes) return null;
+      var q = function (v) { return '"' + String(v).replace(/["\\]/g, '\\$&') + '"'; };
+      for (var i = 0; i < a.attributes.length; i++) {
+        if (a.attributes[i].name.indexOf('data-') === 0) return '[' + a.attributes[i].name + '=' + q(a.attributes[i].value) + ']';
+      }
+      return a.getAttribute('name') ? '[name=' + q(a.getAttribute('name')) + ']' : null;
     }
     function redrawPersonaParts() {
       PERSONA_SECTIONS.forEach(function (id) { if (id !== 'neighborhood' && id !== 'hero') redrawSection(id); });
-      var heroFor = root.querySelector('.ns-hero-for');
+      var oldFor = root.querySelector('.ns-hero-for');   // (not named heroFor: that is the function that writes the line)
       var p = persona();
-      if (heroFor || p) {
+      if (oldFor || p) {
         var line = root.querySelector('.ns-hero-line');
-        if (heroFor) heroFor.remove();
+        if (oldFor) oldFor.remove();
         if (p && line) line.insertAdjacentHTML('afterend', heroFor(p));
       }
       S.filter = null;
@@ -618,8 +689,11 @@
 
     function wireNav() {
       var b = root.querySelector('[data-burger]'), sheet = root.querySelector('[data-sheet]');
-      if (b && sheet) b.onclick = function () { sheet.hidden = !sheet.hidden; };
-      if (sheet) sheet.onclick = function (ev) { if (ev.target.closest('a')) sheet.hidden = true; };
+      if (b && sheet) {
+        b.setAttribute('aria-expanded', 'false');
+        b.onclick = function () { sheet.hidden = !sheet.hidden; b.setAttribute('aria-expanded', String(!sheet.hidden)); };
+        sheet.onclick = function (ev) { if (ev.target.closest('a')) { sheet.hidden = true; b.setAttribute('aria-expanded', 'false'); } };
+      }
     }
     function wireAll(scope) {
       if (scope === root) wireNav();
@@ -642,7 +716,6 @@
       if (opts.mode === 'live' && 'IntersectionObserver' in window) {
         var io = new IntersectionObserver(function (ents) { ents.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } }); }, { rootMargin: '0px 0px -8% 0px' });
         Array.prototype.forEach.call(scope.querySelectorAll('.ns-sec'), function (s) { s.classList.add('reveal'); io.observe(s); });
-        if (scope.classList && scope.classList.contains('ns-sec')) { scope.classList.add('reveal'); io.observe(scope); }
       }
     }
 
@@ -657,9 +730,24 @@
         return per[x.cat] <= 3 && x.cat !== 'essentials';
       }).slice(0, 70);
     }
-    function mountMap(slot) {
+    function ensureMap() {
+      var slot = root.querySelector('.ns-map-slot');
+      if (!S.map && slot) mountMap(slot, true);
+      return S.map;
+    }
+    function mountMap(slot, now) {
       var h = data.hotel || {};
-      if (h.lat == null) { slot.innerHTML = '<p class="ns-empty">The map appears once the hotel has an address.</p>'; return; }
+      if (h.lat == null) { slot.innerHTML = '<p class="ns-empty">' + e(T('The map appears once the hotel has an address.')) + '</p>'; return; }
+      // The 3D map is heavy (a library, tiles, a WebGL scene): it starts when the guest scrolls near it, or asks for it.
+      if (!S.mapEl && !now && opts.mode !== 'preview' && 'IntersectionObserver' in window) {
+        if (S.mapWait) S.mapWait.disconnect();
+        S.mapWait = new IntersectionObserver(function (ents) {
+          if (ents.some(function (en) { return en.isIntersecting; })) ensureMap();
+        }, { rootMargin: '700px 0px' });
+        S.mapWait.observe(slot);
+        return;
+      }
+      if (S.mapWait) { S.mapWait.disconnect(); S.mapWait = null; }
       if (!S.mapEl) {
         S.mapEl = document.createElement('div');
         S.mapEl.className = 'ns-map';
@@ -721,20 +809,21 @@
       var room;
       if ((room = t.closest('[data-room-photos]'))) {
         var r = (data.rooms || []).filter(function (x) { return x && x.name; })[+room.getAttribute('data-room-photos')];
-        NS.Lightbox((r.photos || []).map(function (p) { return { src: mediaSrc(p), caption: TR(r.name) }; }), 0); return;
+        if (r) NS.Lightbox((r.photos || []).map(function (p) { return { src: mediaSrc(p), caption: TR(r.name) }; }), 0);
+        return;
       }
       if ((room = t.closest('[data-room-pano]'))) {
         var r2 = roomAt(room.getAttribute('data-room-pano'));
-        var m = NS.Modal('<div class="ns-pano tall" data-pano></div><p class="ns-wt-note">' + e(T('{room}: drag to look around.', { room: TR(r2.name) })) + '</p>');
+        var m = NS.Modal('<div class="ns-pano tall" data-pano></div><p class="ns-wt-note">' + e(T('{room}: drag to look around.', { room: TR(r2.name) })) + '</p>', TR(r2.name));
         var pw = NS.Pano(m.el.querySelector('[data-pano]'), mediaSrc(r2.pano)); m.onclose = function () { pw.destroy(); }; return;
       }
       if ((room = t.closest('[data-room-tour]'))) {
         var r3 = roomAt(room.getAttribute('data-room-tour'));
-        NS.Modal('<div class="ns-embed"><iframe src="' + e(NS.videoInfo(r3.tour).embed || r3.tour) + '" allow="fullscreen; xr-spatial-tracking" allowfullscreen title="' + e(T('3D tour')) + '"></iframe></div>'); return;
+        NS.Modal('<div class="ns-embed">' + frameHtml(NS.videoInfo(r3.tour).embed || r3.tour, T('3D tour'), 'fullscreen; xr-spatial-tracking') + '</div>', T('3D tour')); return;
       }
       if ((room = t.closest('[data-room-video]'))) {
         var r4 = roomAt(room.getAttribute('data-room-video')), vi = NS.videoInfo(mediaSrc(r4.video));
-        NS.Modal('<div class="ns-embed">' + (vi.type === 'file' ? '<video src="' + e(vi.src) + '" controls autoplay playsinline></video>' : '<iframe src="' + e(vi.embed) + '" allow="autoplay; fullscreen" allowfullscreen title="' + e(T('Room video')) + '"></iframe>') + '</div>'); return;
+        NS.Modal('<div class="ns-embed">' + (vi.type === 'file' ? '<video src="' + e(vi.src) + '" controls autoplay playsinline></video>' : frameHtml(vi.embed, T('Room video'), 'autoplay; fullscreen')) + '</div>', T('Room video')); return;
       }
       var car = t.closest('[data-car]');
       if (car) { var c = car.closest('.ns-room-media').querySelector('[data-carousel]'); if (c && c._car) c._car.step(+car.getAttribute('data-car')); return; }
@@ -747,7 +836,7 @@
       var nn = t.closest('[data-nights]');
       if (nn) { S.nights = +nn.getAttribute('data-nights'); S.day = 0; redrawSection('stay'); return; }
       var dd = t.closest('[data-day]');
-      if (dd) { S.day = +dd.getAttribute('data-day'); redrawSection('stay'); if (S.map && S.story) S.map.showRoute(S.story.days[S.day].route, false); return; }
+      if (dd) { S.day = +dd.getAttribute('data-day'); redrawSection('stay'); if (S.map && S.story && S.story.days[S.day]) S.map.showRoute(S.story.days[S.day].route, false); return; }
       var cat = t.closest('[data-cat]');
       if (cat) {
         var k = cat.getAttribute('data-cat');
@@ -759,7 +848,7 @@
       var show = t.closest('[data-show-place]');
       if (show) {
         var id = show.getAttribute('data-show-place'), pl = NS.places(data).filter(function (x) { return String(x.id) === id; })[0];
-        if (pl && S.map) {
+        if (pl && ensureMap()) {
           var hood = root.querySelector('#ns-neighborhood');
           if (show.closest('.ns-s-stay') && hood) hood.scrollIntoView({ behavior: 'smooth', block: 'start' });
           setTimeout(function () { S.map.focus(pl); highlightPlace(pl); }, show.closest('.ns-s-stay') ? 600 : 0);
@@ -767,7 +856,7 @@
         return;
       }
       var fly = t.closest('[data-fly]');
-      if (fly && S.story && S.map) {
+      if (fly && S.story && ensureMap()) {
         var route = S.story.days[+fly.getAttribute('data-fly')].route;
         var hood2 = root.querySelector('#ns-neighborhood');
         if (hood2) hood2.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -812,7 +901,7 @@
       fetch(opts.ask, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({
         s: opts.slug, kind: 'dates', name: name, email: email, message: val('note'), lang: NS.lang, persona: S.persona || '',
         details: { arrive: arrive, nights: +val('nights') || 1, adults: +val('adults') || 1, children: +val('children') || 0, room: val('room'), phone: val('phone') },
-        hp: field('website').value, t: Date.now() - S.askOpened }) })
+        hp: field('ns_hp').value, t: Date.now() - S.askOpened }) })
         .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'server' }; }); })
         .then(function (r) {
           if (r && r.ok) {
@@ -844,7 +933,7 @@
       btn.disabled = true; say(T('Sending…'));
       fetch(opts.ask, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({
         s: opts.slug, name: field('name').value.trim(), email: email, message: message, lang: NS.lang, persona: S.persona || '',
-        hp: field('website').value, t: Date.now() - S.askOpened }) })
+        hp: field('ns_hp').value, t: Date.now() - S.askOpened }) })
         .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'server' }; }); })
         .then(function (r) {
           if (r && r.ok) {
@@ -858,6 +947,11 @@
             err === 'busy' ? 'Too many questions right now. Please try again later, or email us.' : 'Sorry, the question could not be sent. Please email us instead.'), true);
         }, failed);
     }
+    /* Photos that open the full-screen viewer are pictures, not buttons: Enter or Space opens them from the keyboard. */
+    function onKey(ev) {
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('img[data-lb]')) { ev.preventDefault(); ev.target.click(); }
+    }
+    root.addEventListener('keydown', onKey);
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('submit', onSubmit);
@@ -874,7 +968,7 @@
       showThanks: showThanks,
       scrollTo: function (id) { var el = root.querySelector('#ns-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
       state: S,
-      destroy: function () { destroyWidgets(); if (S.map) S.map.destroy(); root.removeEventListener('click', onClick); root.removeEventListener('change', onChange); root.removeEventListener('submit', onSubmit); root.innerHTML = ''; }
+      destroy: function () { destroyWidgets(); if (S.mapWait) S.mapWait.disconnect(); if (S.map) S.map.destroy(); root.removeEventListener('keydown', onKey); root.removeEventListener('click', onClick); root.removeEventListener('change', onChange); root.removeEventListener('submit', onSubmit); root.innerHTML = ''; }
     };
   };
 
@@ -888,6 +982,7 @@
   /* Preview inside the app's editor: the parent posts {type: 'ns-data', data, opts} messages. */
   NS.previewListen = function (opts) {
     window.addEventListener('message', function (ev) {
+      if (ev.source !== window.parent) return;   // only the editor that holds this preview may redraw it
       var m = ev.data || {};
       if (m.type === 'ns-data') {
         if (!NS.site) NS.site = NS.mount(document.getElementById('ns-root'), m.data, Object.assign({}, opts, m.opts || {}, {

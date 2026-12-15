@@ -472,7 +472,7 @@ metadata:
 name: ArviStay
 native_deps:
   head_html: |
-    <script src="_/theme/legal-kit.js?v=a3953239a4"></script>
+    <script src="_/theme/legal-kit.js?v=9b6783cd7d"></script>
     <!-- seo:start (APP_MAKER/seo: edit seo/apps/nouveaustay.json and run seo.py, not here) -->
     <link rel="canonical" href="https://arvistay.com/">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">

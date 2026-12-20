@@ -6,6 +6,8 @@ from ... import ns, state
 
 # The app's video on the Addanapp YouTube channel (APP_MAKER/youtube/manifest.json), shown in the Watch section.
 YT_VIDEO = "2Gm5T_OHFl0"
+# The step-by-step how-to video (APP_MAKER/app-howto), second player in the Watch section.
+YT_HOWTO = "ZHoFFuj6HV8"
 
 # The small "what your guests see" demo (Hotel Kristofs, Riga): profile id -> (line, [(time, what, detail)])
 DEMO = {
@@ -36,6 +38,7 @@ class Landing(LandingTemplate):
         self.member_cta.visible = self.band_member.visible = bool(me)
         state.set_attr(self.showcase_link, "href", ns.site_url("hotel-kristofs", "riga"))
         self.dom_nodes["yt_cover"].addEventListener("click", self._play)
+        self.dom_nodes["yt_cover_howto"].addEventListener("click", self._play_howto)
         self.who_panel.add_event_handler("x-pick", self._pick)
         self._who = []
         for key in DEMO:
@@ -58,4 +61,11 @@ class Landing(LandingTemplate):
         self.dom_nodes["yt_frame"].innerHTML = (
             '<iframe src="https://www.youtube-nocookie.com/embed/' + YT_VIDEO + '?autoplay=1&rel=0&playsinline=1" '
             'title="ArviStay video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen '
+            'referrerpolicy="strict-origin-when-cross-origin"></iframe>')
+
+    def _play_howto(self, event):
+        """Swap the how-to video's cover for YouTube's player (privacy-enhanced); nothing loads from YouTube before this click."""
+        self.dom_nodes["yt_frame_howto"].innerHTML = (
+            '<iframe src="https://www.youtube-nocookie.com/embed/' + YT_HOWTO + '?autoplay=1&rel=0&playsinline=1" '
+            'title="ArviStay how-to video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen '
             'referrerpolicy="strict-origin-when-cross-origin"></iframe>')
